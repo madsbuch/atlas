@@ -2,7 +2,7 @@
 // builder, asset loader, and working-tree / Git-ref loader.
 // Ported from Better GitHub (`src/lib/spec.ts`) so local workspaces get the
 // identical specification model, checks, and outline semantics.
-// Spec: SPC-1, SPC-2, SPC-3, SPC-4, SPC-6, SRW-1, SRW-5
+// Spec: charter.SPC-1, charter.SPC-2, charter.SPC-3, charter.SPC-4, charter.SPC-12, charter.SPC-13, charter.SPC-14, charter.SPC-19, charter.SPC-20, charter.SPC-21, charter.SPC-22, charter.SPC-23, charter.SPC-26, charter.SPC-8, charter.SPC-25, charter.SPC-11, charter.SPC-15, charter.SPC-16, charter.SPC-24, charter.SPC-27, charter.SPC-7, charter.RWK-1, SRW-5
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
@@ -484,7 +484,7 @@ fn validate_spec_value(val: &SpecValue, at: &str) -> Result<(), String> {
     Ok(())
 }
 
-// Spec: SPC-1, SPC-2
+// Spec: charter.SPC-1, charter.SPC-2, charter.SPC-3, charter.SPC-4, charter.SPC-12, charter.SPC-13, charter.SPC-14, charter.SPC-19, charter.SPC-20, charter.SPC-21, charter.SPC-22, charter.SPC-23, charter.SPC-26
 pub fn parse_spec_item(raw_json: &str) -> Result<(SpecItem, Vec<String>), String> {
     let mut val: Value =
         serde_json::from_str(raw_json).map_err(|_| "The file isn't valid JSON.".to_string())?;
@@ -959,7 +959,7 @@ pub fn resolve_spec_ref(
     value_match.map(|(node_id, val)| ResolvedTarget::Value(node_id, val))
 }
 
-// Spec: SPC-1, SPC-2, SPC-3
+// Spec: charter.SPC-1, charter.SPC-2, charter.SPC-3, charter.SPC-4, charter.SPC-12, charter.SPC-13, charter.SPC-14, charter.SPC-19, charter.SPC-20, charter.SPC-21, charter.SPC-22, charter.SPC-23, charter.SPC-26, charter.SPC-8, charter.SPC-25
 pub fn build_spec(
     mut files: Vec<RawSpecFile>,
     folder_trees: &HashMap<String, String>,
@@ -1781,7 +1781,7 @@ pub fn read_working_spec_files(workspace: &Path) -> AtlasResult<Option<Vec<RawSp
 
 pub type GitRefSpecFiles = (Option<Vec<RawSpecFile>>, HashMap<String, String>);
 
-// Spec: SPC-6
+// Spec: charter.SPC-7
 pub fn read_git_ref_spec_files(workspace: &Path, git_ref: &str) -> AtlasResult<GitRefSpecFiles> {
     if !is_git_repo(workspace) {
         return Err(AtlasError::msg("Workspace is not a Git repository."));
@@ -1921,7 +1921,7 @@ pub struct ChangedDraftFile {
     pub is_new: bool,
 }
 
-// Spec: SRW-1
+// Spec: charter.RWK-1
 pub fn apply_rework_overlay(
     raw_files: &[RawSpecFile],
     original: &BuiltSpec,
@@ -2056,7 +2056,7 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
 
-    // Spec: SPC-1, SPC-2, ENG-4
+    // Spec: charter.SPC-1, charter.SPC-2, charter.SPC-3, charter.SPC-4, charter.SPC-12, charter.SPC-13, charter.SPC-14, charter.SPC-19, charter.SPC-20, charter.SPC-21, charter.SPC-22, charter.SPC-23, charter.SPC-26, ENG-4
     #[test]
     fn parses_atlas_own_spec_without_any_problems() {
         let atlas_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
@@ -2070,7 +2070,7 @@ mod tests {
         assert!(built.values.contains_key("color.bg"));
     }
 
-    // Spec: SPC-1, SPC-2, SPC-3, SRW-1, SRW-5
+    // Spec: charter.SPC-1, charter.SPC-2, charter.SPC-3, charter.SPC-4, charter.SPC-12, charter.SPC-13, charter.SPC-14, charter.SPC-19, charter.SPC-20, charter.SPC-21, charter.SPC-22, charter.SPC-23, charter.SPC-26, charter.SPC-8, charter.SPC-25, charter.RWK-1, SRW-5
     #[test]
     fn parses_better_github_spec_and_roundtrips_rework_overlay() {
         let bg_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../better-github");

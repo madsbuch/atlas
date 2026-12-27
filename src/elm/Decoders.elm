@@ -26,6 +26,7 @@ module Decoders exposing
     , repoUpdatedPathsDecoder
     , reworkReviewDecoder
     , specDiffDecoder
+    , specTaskPreparedDecoder
     )
 
 -- Explicit JSON decoders and encoders at the Elm <-> Rust port boundary.
@@ -953,6 +954,13 @@ reworkReviewDecoder =
         (listField "reconcile" reconcileEntryDecoder)
         (Decode.field "handoverPrompt" Decode.string)
         (listField "changedFiles" Decode.string)
+
+
+specTaskPreparedDecoder : Decoder ( String, String )
+specTaskPreparedDecoder =
+    Decode.map2 Tuple.pair
+        (Decode.field "title" Decode.string)
+        (Decode.field "prompt" Decode.string)
 
 
 

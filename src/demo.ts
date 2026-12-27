@@ -2,8 +2,9 @@
 // (`bun run dev`) outside the Tauri shell, preloaded with Atlas's real `.spec/`
 // and source files plus simulated live coding-agent Git activity, PTYs, images,
 // and VS Code extensions.
-// Spec: APP-1, FIL-1, FIL-4, FIL-6, FIL-7, FIL-9, FIL-10, GIT-2, GIT-3, GIT-4, GIT-5, GIT-6, GIT-8, SPC-1, SPD-1, SRW-1, SRW-5, AGT-1, AGT-2, AGT-4, AGT-5, EXT-1, EXT-2, EXT-3, EXT-4, EXT-5, TRM-2
+// Spec: APP-1, FIL-1, FIL-4, FIL-6, FIL-7, FIL-9, FIL-10, GIT-2, GIT-3, GIT-4, GIT-5, GIT-6, GIT-8, charter.SPC-1, charter.SPC-2, charter.CHG-1, charter.RWK-1, SRW-5, AGT-1, AGT-2, AGT-4, AGT-5, EXT-1, EXT-2, EXT-3, EXT-4, EXT-5, TRM-2
 
+import charterLogoUrl from "../.spec/charter/logo.png?inline";
 import atlasIconPngUrl from "../src-tauri/icons/128x128.png?inline";
 
 const rawSpecFiles = import.meta.glob<string>("../.spec/**/*.json", {
@@ -910,16 +911,20 @@ function buildLoadedSpecPayload(source: string) {
   }
 
   const rootChildren = nodes.get("")?.children ?? [];
+  const rootChildrenShared = rootChildren.filter((cid) => Boolean(nodes.get(cid)?.item?.shared));
+  const rootChildrenOwn = rootChildren.filter((cid) => !nodes.get(cid)?.item?.shared);
   return {
     hasSpec: true,
     source,
     reworkActive: reworkActive && source === "working",
     reworkedIds: [...reworkItems.keys()],
     nodes: [...nodes.values()],
-    rootChildrenShared: [],
-    rootChildrenOwn: rootChildren,
+    rootChildrenShared,
+    rootChildrenOwn,
     relations,
-    assets: {},
+    assets: {
+      "charter/logo.png": charterLogoUrl,
+    },
     problems: [] as SpecProblem[],
     counts: {
       items: itemCount,
@@ -1930,6 +1935,21 @@ export function handleDemoCommand(cmd: string, args: Record<string, unknown>): u
         reconcile: [],
         handoverPrompt,
         changedFiles,
+      };
+    }
+
+    case "prepare_spec_task": {
+      const kind = typeof args.kind === "string" ? args.kind : "write";
+      const isConsistency = kind === "consistency";
+      const briefPath = isConsistency
+        ? "/tmp/atlas-spec-prompts/atlas-spec-consistency.md"
+        : "/tmp/atlas-spec-prompts/atlas-improve-spec.md";
+      return {
+        title: isConsistency ? "Check .spec consistency" : "Improve .spec",
+        briefPath,
+        prompt: isConsistency
+          ? `Check that the \`.spec/\` specification of \`atlas\` agrees with itself.\n\n1. Read the complete standalone consistency-check briefing, \`.spec\` format guide (\`spec-llms.txt\`), current outline, and JSON Schema prepared on disk at \`${briefPath}\` (upstream nexus: https://github.com/madsbuch/specs).\n2. Read every \`.json\` item in \`.spec/\` (deprecated entries included), bring \`related\` pointers up to date, report contradictions without settling them silently, and validate against \`/tmp/atlas-spec-prompts/spec.schema.json\`.`
+          : `Improve the spec of \`atlas\`: the \`.spec/\` folder at its root.\n\n1. Read the complete standalone \`.spec\` briefing and JSON Schema prepared on disk at \`${briefPath}\` and \`/tmp/atlas-spec-prompts/spec.schema.json\` (upstream nexus: https://github.com/madsbuch/specs, local nexus: \`/home/mads/my-apps/specs\`).\n2. Reconcile \`.spec/\` following "Write little", keep existing IDs, never delete entries, and cite live requirement IDs on standalone \`Spec: <ID>\` comment lines.`,
       };
     }
 

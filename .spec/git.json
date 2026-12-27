@@ -1,5 +1,5 @@
 {
-  "$schema": "../schema/spec.schema.json",
+  "$schema": "https://raw.githubusercontent.com/madsbuch/specs/main/schema/spec.schema.json",
   "title": "Git updates",
   "summary": "Live visualization of working-tree, staged, branch and commit changes as coding agents update the repository.",
   "order": 2,
@@ -58,7 +58,7 @@
       "id": "GIT-6",
       "text": "When changes touch `.spec`, the Git surface highlights a semantic spec-changes summary and renders `.spec/*.json` files by item and requirement change by default, with a toggle to view the raw JSON line diff.",
       "related": [
-        "spec/diff"
+        "charter/changes"
       ]
     },
     {

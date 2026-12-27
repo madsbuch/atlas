@@ -1,5 +1,5 @@
 {
-  "$schema": "../schema/spec.schema.json",
+  "$schema": "https://raw.githubusercontent.com/madsbuch/specs/main/schema/spec.schema.json",
   "title": "Design",
   "summary": "Every color, font, corner radius and bar dimension Atlas draws with, in light and dark.",
   "order": 4,

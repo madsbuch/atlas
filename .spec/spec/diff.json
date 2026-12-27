@@ -1,5 +1,5 @@
 {
-  "$schema": "../../schema/spec.schema.json",
+  "$schema": "https://raw.githubusercontent.com/madsbuch/specs/main/schema/spec.schema.json",
   "title": "Spec changes",
   "summary": "Compare two versions of a workspace's `.spec` by item, story, requirement and named value.",
   "order": 1,
@@ -11,33 +11,64 @@
       "want": "to see what changed in the spec by meaning, and especially anything that makes the spec promise less",
       "soThat": "no dropped or weakened requirement slips through",
       "requirements": [
-        "#SPD-1",
-        "#SPD-2",
-        "#SPD-3",
-        "#SPD-4"
-      ]
+        "#charter.CHG-1",
+        "#charter.CHG-2",
+        "#charter.CHG-4",
+        "#charter.CHG-5"
+      ],
+      "deprecation": {
+        "reason": "Moved to the shared Charter spec in madsbuch/specs.",
+        "replacedBy": [
+          "#charter.US-CHG-1"
+        ]
+      }
     }
   ],
   "requirements": [
     {
       "id": "SPD-1",
-      "text": "Comparing two spec sources (working tree, rework draft, `HEAD`, or any local branch) matches items by item id and requirements, stories and values by their unique id across the whole spec, recognizing moved items and moved requirements instead of counting them as deleted."
+      "text": "Comparing two spec sources (working tree, rework draft, `HEAD`, or any local branch) matches items by item id and requirements, stories and values by their unique id across the whole spec, recognizing moved items and moved requirements instead of counting them as deleted.",
+      "deprecation": {
+        "reason": "Moved to the shared Charter spec in madsbuch/specs.",
+        "replacedBy": [
+          "#charter.CHG-1"
+        ]
+      }
     },
     {
       "id": "SPD-2",
-      "text": "Reworded requirements and fields render inline word-level prose diffs; requirement changes show level changes (`must` and omitted `level` treated as equal), version bumps with their recorded reason, or a notice when text or level changed without bumping the version."
+      "text": "Reworded requirements and fields render inline word-level prose diffs; requirement changes show level changes (`must` and omitted `level` treated as equal), version bumps with their recorded reason, or a notice when text or level changed without bumping the version.",
+      "deprecation": {
+        "reason": "Moved to the shared Charter spec in madsbuch/specs.",
+        "replacedBy": [
+          "#charter.CHG-2",
+          "#charter.CHG-3"
+        ]
+      }
     },
     {
       "id": "SPD-3",
-      "text": "Changes that take something away from the spec — deleted items or entries, newly deprecated items or entries, lowered requirement levels, or shortened, rewritten or regresed requirement histories — are listed above the comparison and flagged on each affected entry."
+      "text": "Changes that take something away from the spec — deleted items or entries, newly deprecated items or entries, lowered requirement levels, or shortened, rewritten or regresed requirement histories — are listed above the comparison and flagged on each affected entry.",
+      "deprecation": {
+        "reason": "Moved to the shared Charter spec in madsbuch/specs.",
+        "replacedBy": [
+          "#charter.CHG-4"
+        ]
+      }
     },
     {
       "id": "SPD-4",
-      "text": "The comparison header counts added, changed, moved and removed items and requirements plus promises taken away, and narrows the view to `all`, `added`, `changed`, `moved`, `removed` or `weakened`."
+      "text": "The comparison header counts added, changed, moved and removed items and requirements plus promises taken away, and narrows the view to `all`, `added`, `changed`, `moved`, `removed` or `weakened`.",
+      "deprecation": {
+        "reason": "Moved to the shared Charter spec in madsbuch/specs.",
+        "replacedBy": [
+          "#charter.CHG-5"
+        ]
+      }
     }
   ],
   "related": [
-    "spec",
+    "charter",
     "git"
   ]
 }

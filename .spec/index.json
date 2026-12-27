@@ -1,5 +1,5 @@
 {
-  "$schema": "../schema/spec.schema.json",
+  "$schema": "https://raw.githubusercontent.com/madsbuch/specs/main/schema/spec.schema.json",
   "title": "Atlas",
   "summary": "An agentic code editor built around specifications, live Git updates, external CLI agents, a built-in terminal and workspace files.",
   "description": "Traditional editors assume one person typing in one file at a time. Atlas is built for working alongside coding agents without inventing its own locked-in agent: reading and reworking what the product is meant to do in `.spec`, orchestrating interactive CLI agent sessions (`agy`, `claude`, `pi`, `opencode`, `codex`), running shell commands in a built-in terminal dock, watching what agents change in Git as it happens, and inspecting or editing any file in the workspace.",
@@ -49,7 +49,7 @@
       "related": [
         "files",
         "git",
-        "spec",
+        "charter",
         "agents",
         "extensions",
         "terminal"
@@ -95,6 +95,30 @@
         "#bar.sidebar-width",
         "#bar.terminal-height",
         "#TRM-1"
+      ]
+    }
+  ],
+  "imports": [
+    {
+      "id": "charter",
+      "at": "charter",
+      "from": "madsbuch/specs",
+      "commit": "fa87382bfaa06aeba9b07414c2c79442c4d37a82",
+      "tree": "e9c0b5386bf88d29cf0383e19d17e680c3bcfba8",
+      "order": 3,
+      "waived": [
+        {
+          "ref": "charter/catalogue",
+          "reason": "Atlas works on one local workspace checkout at a time; shared parts are imported from a local specs checkout via scripts/import.mjs or an in-app CLI agent session."
+        },
+        {
+          "ref": "#charter.SPC-5",
+          "reason": "Atlas reads the local workspace's .spec directory directly from disk or local Git objects in full rather than paging remote blob batches."
+        },
+        {
+          "ref": "#charter.CHG-7",
+          "reason": "Atlas renders the workspace's semantic spec comparison directly without remote pagination."
+        }
       ]
     }
   ]

@@ -314,6 +314,7 @@ app.ports.toBackend.subscribe(async (msg: OutboundPortMessage) => {
     revert_rework_item: "specLoaded",
     discard_rework: "specLoaded",
     review_rework: "reworkReviewed",
+    prepare_spec_task: "specTaskPrepared",
     apply_rework_to_disk: "reworkApplied",
     list_extensions: "extensionsLoaded",
     search_marketplace: "marketplaceResults",

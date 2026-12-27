@@ -1,15 +1,21 @@
-// Validates Atlas's own `.spec/` against the Better GitHub spec schema, verifies
-// design tokens and constants against named values, and checks all `Spec:`
-// citations across Rust, Elm, TypeScript, scripts, workflows, Cargo.toml, and CSS.
-// Spec: DSN-1, DSN-2, DEV-1, DEV-5, ENG-4
+// Validates Atlas's own `.spec/` against the `madsbuch/specs` canonical schema,
+// checks imported shared parts (`Charter`) for byte-for-byte git tree integrity,
+// verifies design tokens and constants against named values, and checks all
+// `Spec:` citations across Rust, Elm, TypeScript, scripts, workflows, Cargo.toml,
+// and CSS.
+// Spec: charter.SPC-1, charter.SPC-2, charter.SPC-19, charter.SPC-20, charter.SPC-21, DSN-1, DSN-2, DEV-1, DEV-5, ENG-4
 
 import { describe, expect, it } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { z } from "zod";
 
 const ROOT = join(import.meta.dir, "..");
 const SPEC_DIR = join(ROOT, ".spec");
+const CANONICAL_SCHEMA_URL =
+  "https://raw.githubusercontent.com/madsbuch/specs/main/schema/spec.schema.json";
 
 const SpecLevel = z.enum(["must", "should", "may"]);
 
@@ -111,6 +117,46 @@ const SpecFigure = z.strictObject({
   caption: z.string().optional(),
 });
 
+const SpecShared = z.strictObject({
+  id: z.string().regex(/^[a-z][a-z0-9-]{1,30}$/),
+  logo: z.string().min(1).optional(),
+});
+
+const SpecGroundwork = z.union([
+  z.string().min(1),
+  z.strictObject({
+    text: z.string().min(1),
+    ways: z.array(z.string().min(1)).min(1).optional(),
+  }),
+]);
+
+const SpecImport = z.strictObject({
+  id: z.string().regex(/^[a-z][a-z0-9-]{1,30}$/),
+  at: z.string().min(1),
+  from: z.string().min(1),
+  commit: z.string().regex(/^[0-9a-f]{40}$/),
+  tree: z.string().regex(/^[0-9a-f]{40}$/),
+  order: z.number().optional(),
+  values: z
+    .array(
+      z.strictObject({
+        id: z.string().min(1),
+        value: z.union([z.string(), z.number(), z.array(z.string())]),
+        dark: z.string().optional(),
+        reason: z.string().min(1),
+      }),
+    )
+    .optional(),
+  waived: z
+    .array(
+      z.strictObject({
+        ref: z.string().min(1),
+        reason: z.string().min(1),
+      }),
+    )
+    .optional(),
+});
+
 const SpecItem = z.strictObject({
   $schema: z.string().optional(),
   title: z.string().min(1),
@@ -123,10 +169,28 @@ const SpecItem = z.strictObject({
   values: z.array(SpecValue).optional(),
   figures: z.array(SpecFigure).optional(),
   related: z.array(z.string().min(1)).optional(),
+  imports: z.array(SpecImport).optional(),
+  shared: SpecShared.optional(),
+  groundwork: z.array(SpecGroundwork).min(1).optional(),
 });
 
 type ParsedItem = z.infer<typeof SpecItem>;
 type ParsedValue = z.infer<typeof SpecValue>;
+
+function computeGitFolderTreeId(repo: string, folder: string): string {
+  const scratch = mkdtempSync(join(tmpdir(), "atlas-spec-tree-"));
+  const env = { ...process.env, GIT_INDEX_FILE: join(scratch, "index") };
+  try {
+    execFileSync("git", ["add", "--all", "--force", "--", folder], { cwd: repo, env });
+    return execFileSync("git", ["write-tree", `--prefix=${folder.replace(/\/?$/, "/")}`], {
+      cwd: repo,
+      env,
+      encoding: "utf8",
+    }).trim();
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
 
 function walkFiles(dir: string): string[] {
   const out: string[] = [];
@@ -150,9 +214,9 @@ function itemIdFromSpecPath(rel: string): string {
 
 function loadRepositorySpec() {
   const files = walkFiles(SPEC_DIR);
-  const items = new Map<string, { file: string; item: ParsedItem }>();
-  const requirements = new Map<string, { file: string; deprecated: boolean }>();
-  const stories = new Map<string, { file: string; deprecated: boolean }>();
+  const items = new Map<string, { id: string; file: string; item: ParsedItem }>();
+  const requirements = new Map<string, { itemId: string; file: string; deprecated: boolean }>();
+  const stories = new Map<string, { itemId: string; file: string; deprecated: boolean }>();
   const values = new Map<string, ParsedValue>();
   const allEntryIds = new Map<string, string>();
 
@@ -163,13 +227,21 @@ function loadRepositorySpec() {
     const parsed = SpecItem.parse(raw);
     const id = itemIdFromSpecPath(rel);
     expect(items.has(id)).toBe(false);
-    items.set(id, { file: `.spec/${rel}`, item: parsed });
+    items.set(id, { id, file: `.spec/${rel}`, item: parsed });
+
+    if (id !== "") {
+      expect(parsed.imports).toBeUndefined();
+    }
 
     const itemDep = parsed.deprecation !== undefined;
     for (const st of parsed.stories ?? []) {
       expect(allEntryIds.has(st.id)).toBe(false);
       allEntryIds.set(st.id, `.spec/${rel}`);
-      stories.set(st.id, { file: `.spec/${rel}`, deprecated: itemDep || st.deprecation !== undefined });
+      stories.set(st.id, {
+        itemId: id,
+        file: `.spec/${rel}`,
+        deprecated: itemDep || st.deprecation !== undefined,
+      });
     }
     for (const req of parsed.requirements ?? []) {
       expect(allEntryIds.has(req.id)).toBe(false);
@@ -179,6 +251,7 @@ function loadRepositorySpec() {
       expect(ver).toBe(hist.length + 1);
       hist.forEach((h, idx) => expect(h.version).toBe(idx + 1));
       requirements.set(req.id, {
+        itemId: id,
         file: `.spec/${rel}`,
         deprecated: itemDep || req.deprecation !== undefined,
       });
@@ -223,6 +296,7 @@ function loadRepositorySpec() {
         }
       }
       for (const r of st.related ?? []) checkRef(r, `${file}#${st.id}`);
+      for (const r of st.deprecation?.replacedBy ?? []) checkRef(r, `${file}#${st.id}`);
     }
     for (const req of item.requirements ?? []) {
       for (const r of req.related ?? []) checkRef(r, `${file}#${req.id}`);
@@ -233,7 +307,30 @@ function loadRepositorySpec() {
     }
   }
 
-  return { items, requirements, stories, values };
+  // Collect waived requirements & waived sub-parts from root `imports`, and verify tree hashes.
+  const waivedReqIds = new Set<string>();
+  const rootImports = items.get("")?.item.imports ?? [];
+  for (const imp of rootImports) {
+    const folderRel = `.spec/${imp.at}`;
+    expect(existsSync(join(ROOT, folderRel))).toBe(true);
+    const actualTree = computeGitFolderTreeId(ROOT, folderRel);
+    expect([folderRel, actualTree]).toEqual([folderRel, imp.tree]);
+
+    for (const w of imp.waived ?? []) {
+      checkRef(w.ref, `.spec/index.json#imports(${imp.id})`);
+      if (w.ref.startsWith("#")) {
+        waivedReqIds.add(w.ref.slice(1));
+      } else {
+        for (const [reqId, meta] of requirements.entries()) {
+          if (meta.itemId === w.ref || meta.itemId.startsWith(`${w.ref}/`)) {
+            waivedReqIds.add(reqId);
+          }
+        }
+      }
+    }
+  }
+
+  return { items, requirements, stories, values, waivedReqIds };
 }
 
 function parseCssProperties(block: string): Map<string, string> {
@@ -249,9 +346,22 @@ function parseCssProperties(block: string): Map<string, string> {
 describe("Atlas .spec conformance", () => {
   const spec = loadRepositorySpec();
 
-  it("parses all .spec items with unique ids and valid references", () => {
-    expect(spec.items.size).toBeGreaterThanOrEqual(8);
-    expect(spec.requirements.size).toBeGreaterThanOrEqual(30);
+  it("parses all .spec items, matches madsbuch/specs schema & spec-llms.txt, and verifies imported shared trees", () => {
+    expect(spec.items.size).toBeGreaterThanOrEqual(12);
+    expect(spec.requirements.size).toBeGreaterThanOrEqual(60);
+
+    const schemaRaw = readFileSync(join(ROOT, "schema/spec.schema.json"), "utf8");
+    const schemaJson = JSON.parse(schemaRaw) as { $id?: string };
+    expect(schemaJson.$id).toBe(CANONICAL_SCHEMA_URL);
+
+    const llmsRaw = readFileSync(join(ROOT, "spec-llms.txt"), "utf8");
+    expect(llmsRaw).toContain(CANONICAL_SCHEMA_URL);
+
+    const siblingSpecsDir = join(ROOT, "../specs");
+    if (existsSync(join(siblingSpecsDir, "schema/spec.schema.json"))) {
+      expect(schemaRaw).toBe(readFileSync(join(siblingSpecsDir, "schema/spec.schema.json"), "utf8"));
+      expect(llmsRaw).toBe(readFileSync(join(siblingSpecsDir, "spec-llms.txt"), "utf8"));
+    }
   });
 
   it("matches every color.* named value against light and dark tokens in src/styles/theme.css", () => {
@@ -343,7 +453,7 @@ describe("Atlas .spec conformance", () => {
     expect(tauriDevConf.app?.windows?.[0]?.title).toBe("Atlas Dev");
   });
 
-  it("verifies every Spec: citation across Rust, Elm, TypeScript, scripts, workflows, and CSS names a live requirement", () => {
+  it("verifies every Spec: citation across Rust, Elm, TypeScript, scripts, workflows, and CSS names a live non-waived requirement", () => {
     const sourceDirs = ["src", "src-tauri/src", "scripts", "tests", ".github/workflows"];
     const sourceFiles = [
       join(ROOT, "vite-elm.ts"),
@@ -371,6 +481,8 @@ describe("Atlas .spec conformance", () => {
             invalid.push(`${rel}: "${id}" is not a requirement in .spec`);
           } else if (req.deprecated) {
             invalid.push(`${rel}: "${id}" is deprecated`);
+          } else if (spec.waivedReqIds.has(id)) {
+            invalid.push(`${rel}: "${id}" is waived in .spec/index.json`);
           }
         }
       }
@@ -379,9 +491,9 @@ describe("Atlas .spec conformance", () => {
     expect(invalid).toEqual([]);
     expect(totalCitations).toBeGreaterThanOrEqual(40);
 
-    // Every live requirement in Atlas's .spec/ should be cited at least once.
+    // Every non-deprecated, non-waived requirement in Atlas's .spec/ should be cited at least once.
     const uncited = [...spec.requirements.entries()]
-      .filter(([, meta]) => !meta.deprecated)
+      .filter(([id, meta]) => !meta.deprecated && !spec.waivedReqIds.has(id))
       .map(([id]) => id)
       .filter((id) => !citedIds.has(id));
     expect(uncited).toEqual([]);

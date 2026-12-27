@@ -1,7 +1,7 @@
 module Types exposing (..)
 
 -- Core Elm domain types and TEA messages for Atlas.
--- Spec: APP-1, APP-2, APP-4, APP-5, FIL-1, FIL-4, FIL-10, FIL-11, GIT-2, GIT-5, SPC-1, SPD-1, SRW-1, AGT-1, AGT-3, EXT-1, EXT-2, EXT-5, TRM-1
+-- Spec: APP-1, APP-2, APP-4, APP-5, FIL-1, FIL-4, FIL-10, FIL-11, GIT-2, GIT-5, charter.SPC-1, charter.SPC-2, charter.CHG-1, charter.RWK-1, AGT-1, AGT-3, EXT-1, EXT-2, EXT-5, TRM-1
 
 import Dict exposing (Dict)
 import Json.Decode as Decode
@@ -1000,6 +1000,7 @@ type Msg
     | SubmitSpawnAgent
     | UpdateAgentQuickPrompt String
     | SubmitAgentQuickPrompt String
+    | RequestSpecAgentTask String
     | DispatchTaskToAgent String String
     | SendPromptToActiveAgent String
     | PrepareNewAgentWithPrompt String String

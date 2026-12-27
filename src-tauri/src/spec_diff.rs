@@ -2,7 +2,7 @@
 // Matches items, stories, requirements and values by id, highlights promises
 // taken away (`weakened`), tracks requirement moves across parts, and lists
 // related untouched entries that need reconciliation.
-// Spec: SPD-1, SPD-2, SPD-3, SPD-4, SRW-5
+// Spec: charter.CHG-1, charter.CHG-2, charter.CHG-3, charter.CHG-4, charter.CHG-5, SRW-5
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -314,7 +314,7 @@ fn visit_outline(spec: &BuiltSpec, id: &str, out: &mut Vec<String>) {
     }
 }
 
-// Spec: SPD-1, SPD-2, SPD-3, SPD-4
+// Spec: charter.CHG-1, charter.CHG-2, charter.CHG-3, charter.CHG-4, charter.CHG-5
 pub fn diff_specs(
     before: Option<&BuiltSpec>,
     after: Option<&BuiltSpec>,
@@ -926,7 +926,7 @@ fn diff_requirements(
     (changes, unchanged)
 }
 
-// Spec: SRW-5
+// Spec: charter.CHG-6, charter.RWK-6, SRW-5
 pub fn to_reconcile(
     diff: &SpecDiffPayload,
     before: Option<&BuiltSpec>,
@@ -1070,7 +1070,7 @@ mod tests {
     use crate::spec::{build_spec, RawSpecFile};
     use std::collections::HashMap;
 
-    // Spec: SPD-1, SPD-2, SPD-3, SPD-4
+    // Spec: charter.CHG-1, charter.CHG-2, charter.CHG-3, charter.CHG-4, charter.CHG-5
     #[test]
     fn detects_deleted_lowered_version_bumped_and_moved_requirements() {
         let base_a = RawSpecFile {

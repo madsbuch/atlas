@@ -1,5 +1,5 @@
 {
-  "$schema": "../schema/spec.schema.json",
+  "$schema": "https://raw.githubusercontent.com/madsbuch/specs/main/schema/spec.schema.json",
   "title": "Engineering",
   "summary": "Rust backend, Elm frontend, typed JSON boundary, dev isolation and automated spec verification.",
   "order": 5,
@@ -34,7 +34,7 @@
       "id": "ENG-4",
       "text": "`bun test` validates `.spec/` without problems, verifies that design tokens and constants match `.spec` named values, and checks that every `Spec:` citation across Rust, Elm, TypeScript and CSS names a live requirement in `.spec/`.",
       "related": [
-        "#SPC-1",
+        "#charter.SPC-1",
         "#DSN-1"
       ]
     }

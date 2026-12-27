@@ -4,16 +4,13 @@ An agentic code editor built with Tauri 2: Rust backend (`src-tauri/`), Elm 0.19
 
 ## The spec
 
-What Atlas is meant to do lives in `.spec/`, following Better GitHub's spec format (`spec-llms.txt`, `schema/spec.schema.json`).
+What Atlas is meant to do lives in `.spec/`, following the canonical `.spec` format from [`madsbuch/specs`](https://github.com/madsbuch/specs) (`spec-llms.txt`, `schema/spec.schema.json`) and importing the shared **`Charter`** (`charter`, `.spec/charter/`) specification system via `node ../specs/scripts/import.mjs charter`.
 
-- **The spec comes first**: any change to product behavior starts in `.spec/` as a new requirement, a new `version` with its `history` and `reason`, or a `deprecation` with its `reason`. Nothing is deleted, renumbered or reused; history is never edited.
+- **The spec comes first**: any change to product behavior starts in `.spec/` (or in `madsbuch/specs` for shared `charter.*` requirements, re-imported with `import.mjs`) as a new requirement, a new `version` with its `history` and `reason`, or a `deprecation` with its `reason`. Nothing is deleted, renumbered or reused; history is never edited. Do not hand-edit `.spec/charter/`.
 - **Requirement prefixes**:
-  - `APP-` — workspace shell, navigation rail, shortcuts, theme
-  - `FIL-` — file explorer tree, quick jump, CodeMirror editor, Git gutter, disk-change safety
-  - `GIT-` — live repository watcher, visual change map, unified/split word diffs, semantic `.spec` diffs, branch & commit comparison
-  - `SPC-` — `.spec` parser, validator, outline, item reader, search/index, and branch spec reading
-  - `SPD-` — semantic `.spec` diffing and weakened-promise detection
-  - `SRW-` — `.spec` rework draft overlay, agent handover prompt, and direct write to `.spec/`
+  - `charter.SPC-`, `charter.CHG-`, `charter.RWK-` — imported shared Charter `.spec` browser, validator, search/index, semantic comparison, rework overlay, and standalone coding-agent prompts (`madsbuch/specs`)
+  - `SRW-5` — Atlas local `.spec/` disk writing (`Apply to .spec/`) and direct in-app agent session rework dispatch
+  - `APP-` — workspace shell, navigation rail, shortcuts, theme, split-pane resizers
   - `AGT-` — interactive PTY sessions for external CLI coding agents (`agy`, `pi`, `claude`, `opencode`, `codex`, custom), optional `git worktree` isolation, and direct `.spec` handover piping
   - `EXT-` — VS Code extensions manager (Open VSX search, `.vsix` installer, `~/.vscode/extensions` importer), declarative themes/snippets/settings, and supervised Bun/Node `vscode` Extension Host wired into CodeMirror 6 and the Command Palette
   - `TRM-` — toggleable, resizable multi-tab bottom shell terminal dock (`Ctrl+\`` / `Cmd+\``)

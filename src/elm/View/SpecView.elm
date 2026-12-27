@@ -5,10 +5,10 @@ module View.SpecView exposing
     , viewSpecSurface
     )
 
--- Better GitHub's `.spec` browser, search/index, semantic branch/working comparison,
--- rework forms, direct `.spec/` disk apply, and direct handover into in-app CLI
--- agent PTY sessions.
--- Spec: APP-5, SPC-1, SPC-2, SPC-3, SPC-4, SPC-5, SPC-6, SPD-1, SRW-1, SRW-2, SRW-3, SRW-4, SRW-5, AGT-5
+-- Charter `.spec` browser, search/index, semantic branch/working comparison,
+-- rework forms, direct `.spec/` disk apply, and standalone coding-agent
+-- prompts/handovers backed by `madsbuch/specs` into in-app CLI agent PTY sessions.
+-- Spec: APP-5, charter.SPC-1, charter.SPC-2, charter.SPC-3, charter.SPC-4, charter.SPC-6, charter.SPC-7, charter.SPC-8, charter.SPC-9, charter.SPC-10, charter.SPC-11, charter.SPC-12, charter.SPC-13, charter.SPC-14, charter.SPC-15, charter.SPC-16, charter.SPC-17, charter.SPC-18, charter.SPC-24, charter.SPC-25, charter.SPC-27, charter.CHG-1, charter.RWK-1, charter.RWK-2, charter.RWK-3, charter.RWK-4, charter.RWK-5, charter.RWK-6, SRW-5, AGT-5
 
 import Dict exposing (Dict)
 import Html exposing (..)
@@ -114,7 +114,27 @@ viewSpecTopBar model branches =
                 text ""
             ]
         , div [ style "display" "flex", style "align-items" "center", style "gap" "6px", style "flex-wrap" "wrap" ]
-            [ if model.specSource == "working" && model.specSubView == SpecBrowseView then
+            [ if (model.loadedSpec |> Maybe.map .hasSpec |> Maybe.withDefault False) && model.specSubView == SpecBrowseView then
+                button
+                    [ class "btn btn-sm"
+                    , onClick (RequestSpecAgentTask "write")
+                    , title "Send standalone .spec improvement & repair briefing (from madsbuch/specs) to an in-app CLI agent session"
+                    ]
+                    [ text "Improve .spec with Agent" ]
+
+              else
+                text ""
+            , if (model.loadedSpec |> Maybe.map .hasSpec |> Maybe.withDefault False) && model.specSubView == SpecBrowseView then
+                button
+                    [ class "btn btn-sm"
+                    , onClick (RequestSpecAgentTask "consistency")
+                    , title "Send standalone .spec consistency-check briefing to an in-app CLI agent session"
+                    ]
+                    [ text "Check consistency" ]
+
+              else
+                text ""
+            , if model.specSource == "working" && model.specSubView == SpecBrowseView then
                 button
                     [ class
                         ("btn btn-sm"
@@ -172,10 +192,7 @@ viewNoSpecEmptyState model spec =
         , div [ style "display" "flex", style "gap" "8px", style "justify-content" "center", style "flex-wrap" "wrap" ]
             [ button
                 [ class "btn btn-primary"
-                , onClick
-                    (DispatchTaskToAgent "Initialize .spec"
-                        "Set up a .spec/ folder at the root of this repository following spec-llms.txt and schema/spec.schema.json, then cite requirement ids with Spec: comments."
-                    )
+                , onClick (RequestSpecAgentTask "write")
                 ]
                 [ text "Initialize .spec with Agent" ]
             , if model.specSource == "working" then
@@ -288,7 +305,18 @@ viewOutlineNode depth selectedId spec nodeId =
                 sharedBadge =
                     n.item
                         |> Maybe.andThen .shared
-                        |> Maybe.map (\sh -> span [ class "badge badge-accent" ] [ text sh.id ])
+                        |> Maybe.map
+                            (\sh ->
+                                span [ style "display" "inline-flex", style "align-items" "center", style "gap" "5px" ]
+                                    [ case sh.logo |> Maybe.andThen (\l -> Dict.get l spec.assets) of
+                                        Just url ->
+                                            img [ src url, alt sh.id, style "width" "16px", style "height" "16px", style "border-radius" "4px" ] []
+
+                                        Nothing ->
+                                            text ""
+                                    , span [ class "badge badge-accent" ] [ text sh.id ]
+                                    ]
+                            )
                         |> Maybe.withDefault (text "")
             in
             button
@@ -354,12 +382,7 @@ viewSpecMainReader model spec =
                     ]
                 , button
                     [ class "btn btn-sm"
-                    , onClick
-                        (DispatchTaskToAgent "Fix .spec problems"
-                            ("Fix these .spec validation problems:\n"
-                                ++ String.join "\n" (List.map (\p -> "- " ++ p.file ++ ": " ++ p.message) spec.problems)
-                            )
-                        )
+                    , onClick (RequestSpecAgentTask "write")
                     ]
                     [ text "Fix with Agent" ]
                 ]
@@ -447,20 +470,70 @@ viewBreadcrumbTrail spec node =
 
 viewNodeHeader : Model -> LoadedSpec -> SpecNode -> Html Msg
 viewNodeHeader _ spec node =
+    let
+        importRecord =
+            Dict.get "" spec.nodes
+                |> Maybe.andThen .item
+                |> Maybe.map .imports
+                |> Maybe.withDefault []
+                |> List.filter (\imp -> node.id == imp.at || String.startsWith (imp.at ++ "/") node.id)
+                |> List.head
+    in
     div [ style "margin-bottom" "18px" ]
         [ case node.item |> Maybe.andThen .shared of
             Just sh ->
-                div [ style "display" "flex", style "align-items" "center", style "gap" "8px", style "margin-bottom" "8px" ]
+                div [ style "display" "flex", style "align-items" "center", style "gap" "8px", style "margin-bottom" "8px", style "flex-wrap" "wrap" ]
                     [ case sh.logo |> Maybe.andThen (\l -> Dict.get l spec.assets) of
                         Just url ->
-                            img [ src url, alt sh.id, style "width" "22px", style "height" "22px", style "border-radius" "5px" ] []
+                            img [ src url, alt sh.id, style "width" "24px", style "height" "24px", style "border-radius" "6px" ] []
 
                         Nothing ->
                             text ""
                     , span [ class "badge badge-accent" ] [ text ("Shared part · " ++ sh.id) ]
+                    , case importRecord of
+                        Just imp ->
+                            span [ class "mono", style "font-size" "11.5px", style "color" "var(--fg-muted)" ]
+                                [ text ("from " ++ imp.from ++ "@" ++ String.left 7 imp.commit) ]
+
+                        Nothing ->
+                            text ""
                     ]
 
             Nothing ->
+                text ""
+        , case ( node.item |> Maybe.andThen .shared, importRecord ) of
+            ( Just _, Just imp ) ->
+                if List.isEmpty imp.values && List.isEmpty imp.waived then
+                    text ""
+
+                else
+                    div [ class "entry-card", style "margin-bottom" "12px", style "font-size" "12.5px" ]
+                        ([ div [ style "font-weight" "600", style "margin-bottom" "6px" ]
+                            [ text ("Imported from " ++ imp.from ++ " (" ++ String.left 7 imp.commit ++ ")") ]
+                         ]
+                            ++ List.map
+                                (\ov ->
+                                    div [ style "margin-top" "4px" ]
+                                        [ span [ class "entry-id" ] [ text ov.id ]
+                                        , text " overridden: "
+                                        , span [ style "color" "var(--fg-muted)" ] [ text ov.reason ]
+                                        ]
+                                )
+                                imp.values
+                            ++ List.map
+                                (\w ->
+                                    div [ style "margin-top" "4px" ]
+                                        [ span [ class "badge" ] [ text "waived" ]
+                                        , text " "
+                                        , span [ class "mono" ] [ text w.ref ]
+                                        , text " — "
+                                        , span [ style "color" "var(--fg-muted)" ] [ text w.reason ]
+                                        ]
+                                )
+                                imp.waived
+                        )
+
+            _ ->
                 text ""
         , div [ style "display" "flex", style "align-items" "flex-start", style "justify-content" "space-between", style "gap" "12px", style "flex-wrap" "wrap" ]
             [ div []
@@ -1190,7 +1263,7 @@ findOwnerNodeOfEntry spec entryId =
 
 
 -- PLAIN TEXT PROSE WITH INLINE NAMED VALUE PREVIEWS
--- Spec: SPC-4
+-- Spec: charter.SPC-11, charter.SPC-13, charter.SPC-14, charter.SPC-15, charter.SPC-16, charter.SPC-24, charter.SPC-27
 
 
 renderSpecProse : Dict String SpecValue -> String -> List (Html msg)
@@ -1296,7 +1369,7 @@ collectAllValues spec =
 
 
 -- SPEC COMPARE VIEW
--- Spec: SPD-1, SPD-2, SPD-3, SPD-4
+-- Spec: charter.CHG-1, charter.CHG-2, charter.CHG-3, charter.CHG-4, charter.CHG-5
 
 
 viewSpecComparePane : Model -> LoadedSpec -> List String -> Html Msg
@@ -1354,7 +1427,7 @@ viewSpecComparePane model spec branches =
 
 
 -- REWORK FORMS & REVIEW MODAL
--- Spec: SRW-1, SRW-2, SRW-3, SRW-4, SRW-5
+-- Spec: charter.RWK-1, charter.RWK-2, charter.RWK-3, charter.RWK-6, charter.RWK-4, SRW-5
 
 
 viewActiveReworkForm : Model -> LoadedSpec -> String -> Html Msg
@@ -1722,7 +1795,7 @@ viewReworkReviewModal model =
 
 
 -- SEARCH & ID SUGGESTIONS
--- Spec: SPC-5, SRW-2, SRW-3
+-- Spec: charter.SPC-6, charter.SPC-10, charter.RWK-2, charter.RWK-3, charter.RWK-6
 
 
 findSpecEntries : LoadedSpec -> String -> SpecFindTab -> List SearchEntry

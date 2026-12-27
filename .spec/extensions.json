@@ -1,5 +1,5 @@
 {
-  "$schema": "../schema/spec.schema.json",
+  "$schema": "https://raw.githubusercontent.com/madsbuch/specs/main/schema/spec.schema.json",
   "title": "VS Code extensions",
   "summary": "Install, configure and run VS Code extensions from Open VSX, local `.vsix` archives, or existing VS Code installs inside an Extension Host.",
   "order": 3.7,

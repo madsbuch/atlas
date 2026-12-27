@@ -1,5 +1,5 @@
 {
-  "$schema": "../../schema/spec.schema.json",
+  "$schema": "https://raw.githubusercontent.com/madsbuch/specs/main/schema/spec.schema.json",
   "title": "Reworking a spec",
   "summary": "Draft revisions, additions and deprecations in the Spec browser, then hand them to an in-app agent session or apply them directly to `.spec/`.",
   "order": 2,
@@ -11,11 +11,17 @@
       "want": "forms that handle requirement ids, version history and deprecation records while I read the spec",
       "soThat": "I never maintain `.spec` JSON bookkeeping by hand",
       "requirements": [
-        "#SRW-1",
-        "#SRW-2",
-        "#SRW-3",
-        "#SRW-4"
-      ]
+        "#charter.RWK-1",
+        "#charter.RWK-2",
+        "#charter.RWK-3",
+        "#charter.RWK-4"
+      ],
+      "deprecation": {
+        "reason": "Moved to the shared Charter spec in madsbuch/specs.",
+        "replacedBy": [
+          "#charter.US-RWK-1"
+        ]
+      }
     },
     {
       "id": "US-SRW-2",
@@ -30,19 +36,44 @@
   "requirements": [
     {
       "id": "SRW-1",
-      "text": "Switching rework mode on overlays a persisted per-workspace draft over the workspace's `.spec`; draft items whose JSON already matches disk drop out of the draft automatically."
+      "text": "Switching rework mode on overlays a persisted per-workspace draft over the workspace's `.spec`; draft items whose JSON already matches disk drop out of the draft automatically.",
+      "deprecation": {
+        "reason": "Moved to the shared Charter spec in madsbuch/specs.",
+        "replacedBy": [
+          "#charter.RWK-1"
+        ]
+      }
     },
     {
       "id": "SRW-2",
-      "text": "While reworking, requirements can be added (with a suggested unused id continuing the part's prefix), revised (bumping `version` and appending the previous text and required `reason` to `history`, or keeping `version` for a wording fix), or deprecated with a required `reason` and optional `replacedBy`."
+      "text": "While reworking, requirements can be added (with a suggested unused id continuing the part's prefix), revised (bumping `version` and appending the previous text and required `reason` to `history`, or keeping `version` for a wording fix), or deprecated with a required `reason` and optional `replacedBy`.",
+      "deprecation": {
+        "reason": "Moved to the shared Charter spec in madsbuch/specs.",
+        "replacedBy": [
+          "#charter.RWK-2"
+        ]
+      }
     },
     {
       "id": "SRW-3",
-      "text": "While reworking, user stories and named values can be added, revised (recording value `history` and `reason` when the value changes) and deprecated with a `reason`, part fields (`title`, `summary`, `description`, `deprecation`) and `related` pointers can be edited, and new parts can be added."
+      "text": "While reworking, user stories and named values can be added, revised (recording value `history` and `reason` when the value changes) and deprecated with a `reason`, part fields (`title`, `summary`, `description`, `deprecation`) and `related` pointers can be edited, and new parts can be added.",
+      "deprecation": {
+        "reason": "Moved to the shared Charter spec in madsbuch/specs.",
+        "replacedBy": [
+          "#charter.RWK-3",
+          "#charter.RWK-6"
+        ]
+      }
     },
     {
       "id": "SRW-4",
-      "text": "Each reworked part's draft changes can be reverted individually, and the whole draft can be discarded at once."
+      "text": "Each reworked part's draft changes can be reverted individually, and the whole draft can be discarded at once.",
+      "deprecation": {
+        "reason": "Moved to the shared Charter spec in madsbuch/specs.",
+        "replacedBy": [
+          "#charter.RWK-4"
+        ]
+      }
     },
     {
       "id": "SRW-5",
@@ -56,13 +87,14 @@
         }
       ],
       "related": [
-        "#SPD-1",
+        "#charter.RWK-5",
+        "#charter.RWK-6",
         "#AGT-5"
       ]
     }
   ],
   "related": [
-    "spec",
-    "spec/diff"
+    "charter",
+    "charter/changes"
   ]
 }

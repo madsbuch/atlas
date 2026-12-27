@@ -2,7 +2,7 @@
 
 > A spec says what a product is meant to do. It is a `.spec` folder at the root of a repository: one JSON file per part of the product, all following one schema, each with requirements that can be checked against the product. This file is everything an agent needs to read, write and maintain one.
 
-The Better GitHub app shows a spec as an outline, compares two versions of it requirement by requirement, and reviews the spec changes of a pull request. The schema is also at https://raw.githubusercontent.com/madsbuch/better-github/main/schema/spec.schema.json.
+The format, its schema and shared spec parts live at https://github.com/madsbuch/specs. Apps that speak the format, such as Better GitHub and Atlas, show a spec as an outline, compare two versions of it requirement by requirement, and rework or review its changes. The schema is also at https://raw.githubusercontent.com/madsbuch/specs/main/schema/spec.schema.json.
 
 ## Write little
 
@@ -47,7 +47,7 @@ Stories and requirements are what matters; the rest serves them. A spec has no o
 - All items follow one schema. This is `.spec/uploads/retries.json`:
 
     {
-      "$schema": "https://raw.githubusercontent.com/madsbuch/better-github/main/schema/spec.schema.json",
+      "$schema": "https://raw.githubusercontent.com/madsbuch/specs/main/schema/spec.schema.json",
       "title": "Retries",
       "summary": "A failed upload is tried again, with growing pauses.",
       "order": 1,
@@ -157,7 +157,7 @@ Stories and requirements are what matters; the rest serves them. A spec has no o
 ## The schema
 
     {
-      "$id": "https://raw.githubusercontent.com/madsbuch/better-github/main/schema/spec.schema.json",
+      "$id": "https://raw.githubusercontent.com/madsbuch/specs/main/schema/spec.schema.json",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {

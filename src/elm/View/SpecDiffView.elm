@@ -2,7 +2,7 @@ module View.SpecDiffView exposing (viewItemChangeCard, viewSpecDiff)
 
 -- Reusable semantic `.spec` diff viewer used in Spec Compare, Rework Review,
 -- and the Live Git surface whenever `.spec` files change.
--- Spec: GIT-6, SPD-1, SPD-2, SPD-3, SPD-4
+-- Spec: GIT-6, charter.CHG-1, charter.CHG-2, charter.CHG-3, charter.CHG-4, charter.CHG-5
 
 import Html exposing (..)
 import Html.Attributes exposing (..)

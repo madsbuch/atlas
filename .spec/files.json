@@ -1,5 +1,5 @@
 {
-  "$schema": "../schema/spec.schema.json",
+  "$schema": "https://raw.githubusercontent.com/madsbuch/specs/main/schema/spec.schema.json",
   "title": "Files and editor",
   "summary": "Browse every file in the workspace and edit text files with syntax highlighting and Git gutter markers.",
   "order": 1,

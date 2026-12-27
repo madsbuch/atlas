@@ -3,7 +3,7 @@ module Main exposing (main)
 -- Atlas Elm root application: workspace shell, primary navigation rail,
 -- keyboard shortcuts, live watcher updates, CLI agent sessions, VS Code
 -- extensions & Command Palette, built-in terminal dock, and surface coordination.
--- Spec: APP-1, APP-2, APP-3, APP-4, APP-5, FIL-7, FIL-8, FIL-10, FIL-11, GIT-1, SRW-2, SRW-3, AGT-1, AGT-3, AGT-4, AGT-5, AGT-6, EXT-1, EXT-2, EXT-3, EXT-4, EXT-5, TRM-1, TRM-2, TRM-3, ENG-1, ENG-2, DEV-4
+-- Spec: APP-1, APP-2, APP-3, APP-4, APP-5, FIL-7, FIL-8, FIL-10, FIL-11, GIT-1, charter.RWK-2, charter.RWK-3, charter.RWK-6, AGT-1, AGT-3, AGT-4, AGT-5, AGT-6, EXT-1, EXT-2, EXT-3, EXT-4, EXT-5, TRM-1, TRM-2, TRM-3, ENG-1, ENG-2, DEV-4
 
 import Browser
 import Decoders
@@ -1079,6 +1079,20 @@ update msg model =
                     ]
                 )
 
+        RequestSpecAgentTask kind ->
+            case model.workspace of
+                Just ws ->
+                    ( { model | toast = Just "Preparing standalone .spec briefing from madsbuch/specs…" }
+                    , Ports.sendCmd "prepare_spec_task"
+                        [ ( "workspace", Encode.string ws.path )
+                        , ( "source", Encode.string model.specSource )
+                        , ( "kind", Encode.string kind )
+                        ]
+                    )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
         DispatchTaskToAgent titleHint promptText ->
             case findActiveRunningAgent model of
                 Just sess ->
@@ -1677,6 +1691,14 @@ handleInbound rawVal model =
                     "promptSentToAgent" ->
                         ( { model | toast = Just "Sent prompt into agent PTY" }, Cmd.none )
 
+                    "specTaskPrepared" ->
+                        case Decode.decodeValue Decoders.specTaskPreparedDecoder env.data of
+                            Ok ( taskTitle, taskPrompt ) ->
+                                update (DispatchTaskToAgent taskTitle taskPrompt) model
+
+                            Err err ->
+                                ( { model | errorBanner = Just (Decode.errorToString err) }, Cmd.none )
+
                     "extensionsLoaded" ->
                         case Decode.decodeValue Decoders.extensionsSnapshotDecoder env.data of
                             Ok snap ->
@@ -1980,7 +2002,7 @@ ancestorsOfPath path =
 
 
 -- REWORK SUBMISSION HELPERS
--- Spec: SRW-2, SRW-3
+-- Spec: charter.RWK-2, charter.RWK-3, charter.RWK-6
 
 
 submitReworkForm : Model -> ( Model, Cmd Msg )

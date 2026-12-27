@@ -1,5 +1,5 @@
 {
-  "$schema": "../../schema/spec.schema.json",
+  "$schema": "https://raw.githubusercontent.com/madsbuch/specs/main/schema/spec.schema.json",
   "title": "Spec browser",
   "summary": "Read, validate and search a workspace's `.spec` folder in Better GitHub's spec format.",
   "order": 3,
@@ -11,11 +11,17 @@
       "want": "to browse and search every part, story, requirement, named value and deprecated decision in `.spec`",
       "soThat": "I know what the product promises without reverse-engineering the code",
       "requirements": [
-        "#SPC-1",
-        "#SPC-3",
-        "#SPC-4",
-        "#SPC-5"
-      ]
+        "#charter.SPC-1",
+        "#charter.SPC-8",
+        "#charter.SPC-11",
+        "#charter.SPC-6"
+      ],
+      "deprecation": {
+        "reason": "Moved to the shared Charter spec in madsbuch/specs.",
+        "replacedBy": [
+          "#charter.US-1"
+        ]
+      }
     },
     {
       "id": "US-SPC-2",
@@ -23,9 +29,15 @@
       "want": "schema, reference and history errors surfaced clearly, with direct handoff to an in-app agent session to repair or initialize `.spec`",
       "soThat": "an agent running inside Atlas can author or fix the spec without copying prompts around",
       "requirements": [
-        "#SPC-2",
+        "#charter.SPC-3",
         "#AGT-5"
-      ]
+      ],
+      "deprecation": {
+        "reason": "Moved to the shared Charter spec in madsbuch/specs.",
+        "replacedBy": [
+          "#charter.US-2"
+        ]
+      }
     },
     {
       "id": "US-SPC-3",
@@ -33,37 +45,98 @@
       "want": "to read the spec from the live working tree or from any local Git branch",
       "soThat": "I can inspect what another branch specifies without checking it out",
       "requirements": [
-        "#SPC-6"
-      ]
+        "#charter.SPC-7"
+      ],
+      "deprecation": {
+        "reason": "Moved to the shared Charter spec in madsbuch/specs.",
+        "replacedBy": [
+          "#charter.US-1"
+        ]
+      }
     }
   ],
   "requirements": [
     {
       "id": "SPC-1",
-      "text": "Every `.json` file under `.spec` is parsed against the spec item schema as one item whose id is its path without `.spec/` and `.json` (`index.json` is its folder's item); every non-JSON file under `.spec` is recorded as an asset."
+      "text": "Every `.json` file under `.spec` is parsed against the spec item schema as one item whose id is its path without `.spec/` and `.json` (`index.json` is its folder's item); every non-JSON file under `.spec` is recorded as an asset.",
+      "deprecation": {
+        "reason": "Moved to the shared Charter spec in madsbuch/specs.",
+        "replacedBy": [
+          "#charter.SPC-1",
+          "#charter.SPC-2"
+        ]
+      }
     },
     {
       "id": "SPC-2",
-      "text": "Invalid JSON, unknown keys, legacy fields (`code`, `questions`, `status`, deprecation `date`), duplicate ids across stories, requirements and values, mismatched or out-of-order requirement histories, missing figure assets, broken references, Stories resting on deprecated requirements, and invalid or hand-edited shared-part imports are listed as problems while valid items still render."
+      "text": "Invalid JSON, unknown keys, legacy fields (`code`, `questions`, `status`, deprecation `date`), duplicate ids across stories, requirements and values, mismatched or out-of-order requirement histories, missing figure assets, broken references, Stories resting on deprecated requirements, and invalid or hand-edited shared-part imports are listed as problems while valid items still render.",
+      "deprecation": {
+        "reason": "Moved to the shared Charter spec in madsbuch/specs.",
+        "replacedBy": [
+          "#charter.SPC-3",
+          "#charter.SPC-4",
+          "#charter.SPC-12",
+          "#charter.SPC-13",
+          "#charter.SPC-14",
+          "#charter.SPC-19",
+          "#charter.SPC-20",
+          "#charter.SPC-21",
+          "#charter.SPC-22",
+          "#charter.SPC-23",
+          "#charter.SPC-26"
+        ]
+      }
     },
     {
       "id": "SPC-3",
-      "text": "The outline nests parts as deep as `.spec` folders do, listing imported shared parts under `Shared parts` before `Own parts`, ordered by import or item `order` and then by title."
+      "text": "The outline nests parts as deep as `.spec` folders do, listing imported shared parts under `Shared parts` before `Own parts`, ordered by import or item `order` and then by title.",
+      "deprecation": {
+        "reason": "Moved to the shared Charter spec in madsbuch/specs.",
+        "replacedBy": [
+          "#charter.SPC-8",
+          "#charter.SPC-25"
+        ]
+      }
     },
     {
       "id": "SPC-4",
-      "text": "An item page renders its breadcrumb trail, shared-part badge and groundwork when present, summary, plain-text description with inline named-value previews for backticked value ids, user stories, live requirements with levels and unfoldable version history, folded deprecated entries with their reasons, typed value previews (color swatches, dimension bars, font samples, list chips), figures, bidirectional `related` links, and child parts."
+      "text": "An item page renders its breadcrumb trail, shared-part badge and groundwork when present, summary, plain-text description with inline named-value previews for backticked value ids, user stories, live requirements with levels and unfoldable version history, folded deprecated entries with their reasons, typed value previews (color swatches, dimension bars, font samples, list chips), figures, bidirectional `related` links, and child parts.",
+      "deprecation": {
+        "reason": "Moved to the shared Charter spec in madsbuch/specs.",
+        "replacedBy": [
+          "#charter.SPC-11",
+          "#charter.SPC-13",
+          "#charter.SPC-14",
+          "#charter.SPC-15",
+          "#charter.SPC-16",
+          "#charter.SPC-24",
+          "#charter.SPC-27"
+        ]
+      }
     },
     {
       "id": "SPC-5",
-      "text": "The root spec page offers an index and multi-word search across `all`, `requirements`, `stories`, `values` and `deprecated`, ranking exact id or title matches first, prefix and substring id matches next, current text next and history or deprecation reasons last, with `Enter` opening an exact id match."
+      "text": "The root spec page offers an index and multi-word search across `all`, `requirements`, `stories`, `values` and `deprecated`, ranking exact id or title matches first, prefix and substring id matches next, current text next and history or deprecation reasons last, with `Enter` opening an exact id match.",
+      "deprecation": {
+        "reason": "Moved to the shared Charter spec in madsbuch/specs.",
+        "replacedBy": [
+          "#charter.SPC-6",
+          "#charter.SPC-10"
+        ]
+      }
     },
     {
       "id": "SPC-6",
       "text": "The Spec browser reads `.spec` from the live workspace folder by default and lets the user switch to reading `.spec` from `HEAD` or any local Git branch.",
       "related": [
         "git"
-      ]
+      ],
+      "deprecation": {
+        "reason": "Moved to the shared Charter spec in madsbuch/specs.",
+        "replacedBy": [
+          "#charter.SPC-7"
+        ]
+      }
     },
     {
       "id": "SPC-7",

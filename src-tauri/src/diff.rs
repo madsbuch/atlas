@@ -1,6 +1,6 @@
 // Unified diff parsing, side-by-side split rows, token-level intraline word
 // diffs, inline prose diffs, and editor Git gutter line markers.
-// Spec: FIL-6, GIT-5, SPD-2
+// Spec: FIL-6, GIT-5, charter.CHG-2, charter.CHG-3
 
 use serde::{Deserialize, Serialize};
 

@@ -1,7 +1,7 @@
 // Tauri application state and async command handlers bridging Rust to Elm.
 // Runs filesystem, Git, `.spec`, and VS Code extension I/O on background workers
 // so the GTK/WebKit window thread renders immediately and never freezes.
-// Spec: APP-1, APP-4, FIL-1, FIL-4, FIL-7, FIL-9, FIL-10, GIT-1, GIT-2, GIT-5, SPC-1, SPC-6, SPD-1, SRW-1, SRW-4, SRW-5, AGT-1, AGT-2, EXT-1, EXT-2, EXT-3, EXT-4, EXT-5, TRM-2, ENG-1
+// Spec: APP-1, APP-4, FIL-1, FIL-4, FIL-7, FIL-9, FIL-10, GIT-1, GIT-2, GIT-5, charter.SPC-1, charter.SPC-2, charter.SPC-7, charter.CHG-1, charter.RWK-1, charter.RWK-4, SRW-5, AGT-1, AGT-2, EXT-1, EXT-2, EXT-3, EXT-4, EXT-5, TRM-2, ENG-1
 
 pub mod diff;
 pub mod error;
@@ -48,7 +48,9 @@ use crate::spec::{
     SPEC_DIR,
 };
 use crate::spec_diff::{diff_specs, to_reconcile, SpecDiffPayload, ToReconcileEntry};
-use crate::spec_prompt::generate_rework_handover;
+use crate::spec_prompt::{
+    generate_rework_handover, prepare_spec_agent_task, PreparedSpecAgentTask,
+};
 use crate::watcher::WorkspaceWatcher;
 use crate::workspace::{
     browse_directories as browse_workspace_directories, check_startup_identifier, load_prefs,
@@ -498,6 +500,31 @@ async fn review_rework(
             handover_prompt,
             changed_files,
         })
+    })
+    .await
+}
+
+// Spec: charter.SPC-9, charter.SPC-17, AGT-5
+#[tauri::command]
+async fn prepare_spec_task(
+    workspace: String,
+    source: String,
+    kind: String,
+) -> AtlasResult<PreparedSpecAgentTask> {
+    run_blocking(move || {
+        let ws = require_workspace_path(&workspace)?;
+        let summary = summarize_workspace(&ws)?;
+        let branch = if source == "working" || source.is_empty() {
+            get_git_overview(&ws, "working", "")
+                .ok()
+                .map(|g| g.branch)
+                .filter(|b| !b.is_empty())
+                .unwrap_or_else(|| "main".to_string())
+        } else {
+            source.clone()
+        };
+        let (_, built_opt) = load_built_for_source(&ws, &source)?;
+        prepare_spec_agent_task(&ws, &summary.name, &branch, built_opt.as_ref(), &kind)
     })
     .await
 }
@@ -983,6 +1010,7 @@ pub fn run() {
             revert_rework_item,
             discard_rework,
             review_rework,
+            prepare_spec_task,
             apply_rework_to_disk,
             list_extensions,
             search_marketplace,

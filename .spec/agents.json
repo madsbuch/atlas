@@ -1,5 +1,5 @@
 {
-  "$schema": "../schema/spec.schema.json",
+  "$schema": "https://raw.githubusercontent.com/madsbuch/specs/main/schema/spec.schema.json",
   "title": "Agent sessions",
   "summary": "Orchestrate interactive PTY sessions for external CLI coding agents (`agy`, `claude`, `pi`, `opencode`, `codex` or custom commands) with optional Git worktrees.",
   "order": 3.5,
@@ -58,17 +58,25 @@
     },
     {
       "id": "AGT-5",
-      "text": "Spec tasks (initializing `.spec`, fixing spec validation problems, and handing over a spec rework) dispatch directly into an active in-app agent session or open the new-session launcher pre-filled with the task, without clipboard prompt copying.",
-      "version": 2,
+      "text": "Spec tasks — initializing or improving `.spec` (`charter.SPC-9`), checking `.spec` consistency (`charter.SPC-17`), and handing over a `.spec` rework (`charter.RWK-5`) — write a self-contained task briefing on disk carrying the `madsbuch/specs` format guide (`spec-llms.txt`), `schema/spec.schema.json`, any local `specs` catalogue path, and the workspace's current outline and validation problems, and dispatch straight into an active in-app agent session or the new-session launcher.",
+      "version": 3,
       "history": [
         {
           "version": 1,
           "text": "From the `Spec` browser and `Rework` review sheet, standalone spec prompts and rework handovers can be sent straight into an active agent session or used to spawn a new agent session.",
           "reason": "Removed standalone clipboard spec/consistency prompts completely now that CLI agent sessions run in-app."
+        },
+        {
+          "version": 2,
+          "text": "Spec tasks (initializing `.spec`, fixing spec validation problems, and handing over a spec rework) dispatch directly into an active in-app agent session or open the new-session launcher pre-filled with the task, without clipboard prompt copying.",
+          "reason": "Backed all Spec agent tasks (initialize/improve .spec, check consistency, and rework handovers) with standalone disk briefings built from madsbuch/specs (spec-llms.txt and schema/spec.schema.json) plus any local specs catalogue checkout."
         }
       ],
       "related": [
-        "#SPC-2",
+        "#charter.SPC-9",
+        "#charter.SPC-17",
+        "#charter.SPC-18",
+        "#charter.RWK-5",
         "#SRW-5"
       ]
     },
