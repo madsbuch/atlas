@@ -70,9 +70,11 @@ pub struct DirectoryListingPayload {
     pub entries: Vec<DirectoryEntry>,
 }
 
+// Spec: APP-4
 pub fn normalize_theme(theme: &str) -> String {
     match theme {
         "light" | "dark" | "system" => theme.to_string(),
+        other if other.starts_with("ext:") && other.len() <= 160 => other.to_string(),
         _ => "system".to_string(),
     }
 }

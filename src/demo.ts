@@ -1,7 +1,10 @@
 // Interactive in-memory backend used when running the frontend in a browser
 // (`bun run dev`) outside the Tauri shell, preloaded with Atlas's real `.spec/`
-// and source files plus simulated live coding-agent Git activity and PTYs.
-// Spec: APP-1, FIL-1, FIL-4, FIL-6, FIL-7, FIL-9, GIT-2, GIT-3, GIT-4, GIT-5, GIT-6, GIT-8, SPC-1, SPD-1, SRW-1, SRW-5, AGT-1, AGT-2, AGT-4, AGT-5, TRM-2
+// and source files plus simulated live coding-agent Git activity, PTYs, images,
+// and VS Code extensions.
+// Spec: APP-1, FIL-1, FIL-4, FIL-6, FIL-7, FIL-9, FIL-10, GIT-2, GIT-3, GIT-4, GIT-5, GIT-6, GIT-8, SPC-1, SPD-1, SRW-1, SRW-5, AGT-1, AGT-2, AGT-4, AGT-5, EXT-1, EXT-2, EXT-3, EXT-4, EXT-5, TRM-2
+
+import atlasIconPngUrl from "../src-tauri/icons/128x128.png?inline";
 
 const rawSpecFiles = import.meta.glob<string>("../.spec/**/*.json", {
   query: "?raw",
@@ -40,6 +43,8 @@ interface DemoFile {
   workingContent: string;
   ignored?: boolean;
   binary?: boolean;
+  imageMime?: string;
+  imageDataUrl?: string;
 }
 
 interface SpecProblem {
@@ -175,6 +180,30 @@ function initDemoFilesystem(): void {
     headContent: "PNG",
     indexContent: "PNG",
     workingContent: "PNG",
+    binary: true,
+    imageMime: "image/png",
+    imageDataUrl: atlasIconPngUrl,
+  });
+  const badgeSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="220" height="80" viewBox="0 0 220 80">
+  <rect width="220" height="80" rx="14" fill="#0d1117" stroke="#4493f8" stroke-width="2"/>
+  <circle cx="38" cy="40" r="14" fill="#4493f8"/>
+  <text x="66" y="46" fill="#f0f6fc" font-family="monospace" font-size="20" font-weight="bold">Atlas</text>
+</svg>
+`;
+  virtualFs.set("assets/atlas-badge.svg", {
+    path: "assets/atlas-badge.svg",
+    headContent: badgeSvg,
+    indexContent: badgeSvg,
+    workingContent: badgeSvg,
+    imageMime: "image/svg+xml",
+    imageDataUrl: `data:image/svg+xml;base64,${btoa(badgeSvg)}`,
+  });
+  virtualFs.set("dist/raw-archive.bin", {
+    path: "dist/raw-archive.bin",
+    headContent: "BIN",
+    indexContent: "BIN",
+    workingContent: "BIN",
+    ignored: true,
     binary: true,
   });
 
@@ -1132,6 +1161,243 @@ export function onDemoPtyEvents(
   ptyExitListener = onExit;
 }
 
+type DemoExtListener = (payload: { event: string; data: unknown }) => void;
+let extEventListener: DemoExtListener | null = null;
+
+export function onDemoExtEvents(listener: DemoExtListener): void {
+  extEventListener = listener;
+}
+
+interface DemoInstalledExt {
+  id: string;
+  publisher: string;
+  name: string;
+  displayName: string;
+  version: string;
+  description: string;
+  enabled: boolean;
+  hasRuntime: boolean;
+  activeInHost: boolean;
+  activationError: string | null;
+  entrypoint: string | null;
+  installPath: string;
+  iconDataUrl: string | null;
+  categories: string[];
+  themes: {
+    id: string;
+    label: string;
+    extensionId: string;
+    isDark: boolean;
+    tokens: Record<string, string>;
+  }[];
+  commands: {
+    command: string;
+    title: string;
+    category: string | null;
+    extensionId: string;
+  }[];
+  languages: {
+    id: string;
+    aliases: string[];
+    extensions: string[];
+    extensionId: string;
+  }[];
+  settings: {
+    key: string;
+    title: string;
+    description: string;
+    valueType: string;
+    defaultValue: unknown;
+    currentValue: unknown;
+    enumValues: string[];
+    extensionId: string;
+  }[];
+  snippetsCount: number;
+}
+
+const demoExtSettings: Record<string, unknown> = {
+  "specCompanion.highlightTodos": true,
+  "specCompanion.defaultPrefix": "APP-1",
+};
+
+const demoExtensions = new Map<string, DemoInstalledExt>([
+  [
+    "atlas-labs.spec-companion",
+    {
+      id: "atlas-labs.spec-companion",
+      publisher: "atlas-labs",
+      name: "spec-companion",
+      displayName: "Tokyo Night & Spec Companion",
+      version: "1.0.0",
+      description:
+        "VS Code extension providing the Tokyo Night color theme, Rust & Elm snippets, live TODO/Spec diagnostics, hover tooltips, status bar summary, and Spec report webview.",
+      enabled: true,
+      hasRuntime: true,
+      activeInHost: true,
+      activationError: null,
+      entrypoint: "./extension.js",
+      installPath: "/home/mads/.config/com.madsbuch.atlas.dev/dev/extensions/atlas-labs.spec-companion-1.0.0",
+      iconDataUrl: atlasIconPngUrl,
+      categories: ["Themes", "Linters", "Snippets"],
+      themes: [
+        {
+          id: "ext:atlas-labs.spec-companion:Tokyo Night",
+          label: "Tokyo Night",
+          extensionId: "atlas-labs.spec-companion",
+          isDark: true,
+          tokens: {
+            bg: "#1a1b26",
+            "bg-subtle": "#16161e",
+            "bg-inset": "#13131a",
+            "bg-overlay": "#1f2335",
+            fg: "#c0caf5",
+            "fg-muted": "#7aa2f7",
+            border: "#292e42",
+            "border-muted": "#292e42",
+            accent: "#7aa2f7",
+            "accent-emphasis": "#3d59a1",
+            "btn-primary-bg": "#3d59a1",
+            "btn-primary-fg": "#ffffff",
+            "selection-bg": "#33467c99",
+            "syntax-keyword": "#bb9af7",
+            "syntax-string": "#9ece6a",
+            "syntax-number": "#ff9e64",
+            "syntax-comment": "#565f89",
+            "syntax-type": "#2ac3de",
+            "syntax-function": "#7aa2f7",
+            "syntax-property": "#7dcfff",
+          },
+        },
+      ],
+      commands: [
+        {
+          command: "specCompanion.showReport",
+          title: "Open Spec & TODO Webview Report",
+          category: "Spec Companion",
+          extensionId: "atlas-labs.spec-companion",
+        },
+        {
+          command: "specCompanion.insertSpecHeader",
+          title: "Insert Spec Citation Comment",
+          category: "Spec Companion",
+          extensionId: "atlas-labs.spec-companion",
+        },
+      ],
+      languages: [],
+      settings: [
+        {
+          key: "specCompanion.highlightTodos",
+          title: "specCompanion.highlightTodos",
+          description: "Report inline warning diagnostics on TODO and FIXME comments.",
+          valueType: "boolean",
+          defaultValue: true,
+          currentValue: true,
+          enumValues: [],
+          extensionId: "atlas-labs.spec-companion",
+        },
+        {
+          key: "specCompanion.defaultPrefix",
+          title: "specCompanion.defaultPrefix",
+          description: "Default requirement ID inserted by Insert Spec Citation Comment.",
+          valueType: "string",
+          defaultValue: "APP-1",
+          currentValue: "APP-1",
+          enumValues: [],
+          extensionId: "atlas-labs.spec-companion",
+        },
+      ],
+      snippetsCount: 3,
+    },
+  ],
+]);
+
+const DEMO_MARKETPLACE = [
+  {
+    id: "dracula-theme.theme-dracula",
+    namespace: "dracula-theme",
+    name: "theme-dracula",
+    displayName: "Dracula Official",
+    version: "2.25.1",
+    description: "Official Dracula Theme. A dark theme for many editors, shells, and more.",
+    downloadCount: 4820190,
+    iconUrl: null,
+    downloadUrl: "demo://dracula",
+  },
+  {
+    id: "usernamehw.errorlens",
+    namespace: "usernamehw",
+    name: "errorlens",
+    displayName: "Error Lens",
+    version: "3.20.0",
+    description: "Improve highlighting of errors, warnings and other language diagnostics.",
+    downloadCount: 3510420,
+    iconUrl: null,
+    downloadUrl: "demo://errorlens",
+  },
+  {
+    id: "elmTooling.elm-ls-vscode",
+    namespace: "elmTooling",
+    name: "elm-ls-vscode",
+    displayName: "Elm",
+    version: "2.9.0",
+    description: "Elm language support, snippets, diagnostics and formatting for VS Code.",
+    downloadCount: 412890,
+    iconUrl: null,
+    downloadUrl: "demo://elm",
+  },
+  {
+    id: "rust-lang.rust-analyzer",
+    namespace: "rust-lang",
+    name: "rust-analyzer",
+    displayName: "rust-analyzer",
+    version: "0.3.2240",
+    description: "Rust language support for Visual Studio Code.",
+    downloadCount: 6180300,
+    iconUrl: null,
+    downloadUrl: "demo://rust-analyzer",
+  },
+];
+
+function buildDemoExtensionsSnapshot() {
+  const list = [...demoExtensions.values()].map((ext) => ({
+    ...ext,
+    activeInHost: ext.enabled && ext.hasRuntime,
+    settings: ext.settings.map((s) => ({
+      ...s,
+      currentValue: demoExtSettings[s.key] ?? s.defaultValue,
+    })),
+  }));
+  const enabled = list.filter((e) => e.enabled);
+  return {
+    extensions: list,
+    themes: enabled.flatMap((e) => e.themes),
+    snippets: enabled.some((e) => e.id === "atlas-labs.spec-companion")
+      ? [
+          {
+            language: "rust",
+            prefix: "tauricmd",
+            label: "Tauri Async Command",
+            body: "#[tauri::command]\nasync fn ${1:cmd}() -> AtlasResult<String> {\n    $0\n}",
+            description: "Create an async Tauri command handler",
+            extensionId: "atlas-labs.spec-companion",
+          },
+          {
+            language: "elm",
+            prefix: "elmview",
+            label: "Elm View Function",
+            body: "${1:viewPart} : Model -> Html Msg\n${1:viewPart} model =\n    div [] [ text \"${0:Hello}\" ]",
+            description: "Create a typed Elm Html view function",
+            extensionId: "atlas-labs.spec-companion",
+          },
+        ]
+      : [],
+    commands: enabled.flatMap((e) => e.commands),
+    languages: enabled.flatMap((e) => e.languages),
+    settings: demoExtSettings,
+    hostRuntime: "bun",
+  };
+}
+
 function emitDemoPty(session: DemoPtySession, text: string): void {
   session.scrollbackText += text;
   ptyOutputListener?.(session.id, text);
@@ -1401,6 +1667,26 @@ export function handleDemoCommand(cmd: string, args: Record<string, unknown>): u
       const file = virtualFs.get(path);
       if (!file) throw new Error(`File "${path}" not found in demo workspace.`);
       const name = path.split("/").pop() ?? path;
+      if (file.imageDataUrl && file.imageMime) {
+        const isSvg = file.imageMime === "image/svg+xml";
+        const diff = isSvg
+          ? diffTextContents(file.headContent, file.workingContent)
+          : { gutter: [] };
+        return {
+          path,
+          name,
+          language: isSvg ? "html" : "image",
+          sizeBytes: isSvg ? file.workingContent.length : 3811,
+          editable: isSvg,
+          uneditableReason: null,
+          isImage: true,
+          imageMime: file.imageMime,
+          imageDataUrl: file.imageDataUrl,
+          content: isSvg ? file.workingContent : "",
+          diskVersion: hashVersion(file.workingContent),
+          gutter: diff.gutter,
+        };
+      }
       if (file.binary) {
         return {
           path,
@@ -1409,6 +1695,9 @@ export function handleDemoCommand(cmd: string, args: Record<string, unknown>): u
           sizeBytes: 4182,
           editable: false,
           uneditableReason: "Binary file cannot be opened as editable text.",
+          isImage: false,
+          imageMime: null,
+          imageDataUrl: null,
           content: "",
           diskVersion: "binary:1",
           gutter: [],
@@ -1422,6 +1711,9 @@ export function handleDemoCommand(cmd: string, args: Record<string, unknown>): u
         sizeBytes: file.workingContent.length,
         editable: true,
         uneditableReason: null,
+        isImage: false,
+        imageMime: null,
+        imageDataUrl: null,
         content: file.workingContent,
         diskVersion: hashVersion(file.workingContent),
         gutter: diff.gutter,
@@ -1799,6 +2091,230 @@ export function handleDemoCommand(cmd: string, args: Record<string, unknown>): u
       demoPtySessions.delete(sid);
       return null;
     }
+
+    case "list_extensions": {
+      setTimeout(() => {
+        const companionOn = demoExtensions.get("atlas-labs.spec-companion")?.enabled;
+        extEventListener?.({
+          event: "statusBar",
+          data: {
+            items: companionOn
+              ? [
+                  {
+                    id: "sb-1",
+                    text: "◈ Spec Companion: active",
+                    tooltip: "Click to open Spec Companion Webview Report",
+                    command: "specCompanion.showReport",
+                  },
+                ]
+              : [],
+          },
+        });
+      }, 40);
+      return buildDemoExtensionsSnapshot();
+    }
+
+    case "search_marketplace": {
+      const q = (typeof args.query === "string" ? args.query : "").trim().toLowerCase();
+      if (q === "") return DEMO_MARKETPLACE;
+      return DEMO_MARKETPLACE.filter(
+        (m) =>
+          m.id.toLowerCase().includes(q) ||
+          m.displayName.toLowerCase().includes(q) ||
+          m.description.toLowerCase().includes(q),
+      );
+    }
+
+    case "install_marketplace_extension": {
+      const ns = typeof args.namespace === "string" ? args.namespace : "demo";
+      const nm = typeof args.name === "string" ? args.name : "ext";
+      const id = `${ns}.${nm}`;
+      const found = DEMO_MARKETPLACE.find((m) => m.id === id);
+      const themes =
+        id === "dracula-theme.theme-dracula"
+          ? [
+              {
+                id: "ext:dracula-theme.theme-dracula:Dracula",
+                label: "Dracula",
+                extensionId: id,
+                isDark: true,
+                tokens: {
+                  bg: "#282a36",
+                  "bg-subtle": "#21222c",
+                  "bg-inset": "#191a21",
+                  "bg-overlay": "#343746",
+                  fg: "#f8f8f2",
+                  "fg-muted": "#bd93f9",
+                  border: "#44475a",
+                  "border-muted": "#44475a",
+                  accent: "#bd93f9",
+                  "accent-emphasis": "#ff79c6",
+                  "syntax-keyword": "#ff79c6",
+                  "syntax-string": "#f1fa8c",
+                  "syntax-number": "#bd93f9",
+                  "syntax-comment": "#6272a4",
+                  "syntax-type": "#8be9fd",
+                  "syntax-function": "#50fa7b",
+                  "syntax-property": "#ffb86c",
+                },
+              },
+            ]
+          : [];
+      demoExtensions.set(id, {
+        id,
+        publisher: ns,
+        name: nm,
+        displayName: found?.displayName ?? nm,
+        version: found?.version ?? "1.0.0",
+        description: found?.description ?? "Installed from Open VSX.",
+        enabled: true,
+        hasRuntime: themes.length === 0,
+        activeInHost: themes.length === 0,
+        activationError: null,
+        entrypoint: themes.length === 0 ? "./extension.js" : null,
+        installPath: `/home/mads/.config/com.madsbuch.atlas.dev/dev/extensions/${id}`,
+        iconDataUrl: null,
+        categories: themes.length > 0 ? ["Themes"] : ["Programming Languages"],
+        themes,
+        commands: [],
+        languages: [],
+        settings: [],
+        snippetsCount: 0,
+      });
+      extEventListener?.({
+        event: "output",
+        data: { channel: "Extension Host", line: `Installed & activated ${id}` },
+      });
+      return buildDemoExtensionsSnapshot();
+    }
+
+    case "install_starter_pack":
+    case "import_vscode_extensions":
+    case "install_vsix_path":
+      return buildDemoExtensionsSnapshot();
+
+    case "toggle_extension": {
+      const extId = typeof args.extensionId === "string" ? args.extensionId : "";
+      const en = Boolean(args.enabled);
+      const ext = demoExtensions.get(extId);
+      if (ext) ext.enabled = en;
+      return buildDemoExtensionsSnapshot();
+    }
+
+    case "remove_extension": {
+      const extId = typeof args.extensionId === "string" ? args.extensionId : "";
+      demoExtensions.delete(extId);
+      return buildDemoExtensionsSnapshot();
+    }
+
+    case "update_extension_setting": {
+      const key = typeof args.key === "string" ? args.key : "";
+      if (key !== "") demoExtSettings[key] = args.value;
+      return buildDemoExtensionsSnapshot();
+    }
+
+    case "ext_sync_document": {
+      const path = typeof args.path === "string" ? args.path : "";
+      const content = typeof args.content === "string" ? args.content : "";
+      const lines = content.split("\n");
+      const diags = [];
+      let specRefs = 0;
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i] ?? "";
+        const m = line.match(/Spec:\s*([A-Z]+-\d+(?:,\s*[A-Z]+-\d+)*)/);
+        if (m?.[1]) specRefs += m[1].split(",").length;
+        if (demoExtSettings["specCompanion.highlightTodos"] !== false) {
+          const idx = line.search(/\b(TODO|FIXME)\b/);
+          if (idx >= 0) {
+            diags.push({
+              line: i + 1,
+              col: idx + 1,
+              endLine: i + 1,
+              endCol: line.length + 1,
+              message: "Pending TODO/FIXME tracked by Spec Companion",
+              severity: "warning",
+              source: "spec-companion",
+            });
+          }
+        }
+      }
+      extEventListener?.({ event: "diagnostics", data: { path, diagnostics: diags } });
+      extEventListener?.({
+        event: "statusBar",
+        data: {
+          items: [
+            {
+              id: "sb-1",
+              text: `◈ Specs cited: ${specRefs} · TODOs: ${diags.length}`,
+              tooltip: "Click to open Spec Companion Webview Report",
+              command: "specCompanion.showReport",
+            },
+          ],
+        },
+      });
+      return null;
+    }
+
+    case "ext_execute_command": {
+      const cmd = typeof args.command === "string" ? args.command : "";
+      if (cmd === "specCompanion.showReport") {
+        extEventListener?.({
+          event: "webview",
+          data: {
+            id: "wv-1",
+            viewType: "specCompanionReport",
+            title: "Spec Companion — Live Extension Webview",
+            html: `<div style="font-family:system-ui,sans-serif;padding:18px;line-height:1.5">
+              <h2 style="margin-top:0">Spec Companion (Running in Atlas Extension Host)</h2>
+              <p>Active workspace: <code>${DEMO_WORKSPACE}</code></p>
+              <p>Tokyo Night theme, Rust/Elm snippets, live diagnostics, and hover tooltips are active.</p>
+            </div>`,
+          },
+        });
+      } else if (cmd === "specCompanion.insertSpecHeader") {
+        const prefix = String(demoExtSettings["specCompanion.defaultPrefix"] ?? "APP-1");
+        extEventListener?.({
+          event: "message",
+          data: { level: "info", message: `Spec Companion ready to cite // Spec: ${prefix}` },
+        });
+      }
+      return { result: null };
+    }
+
+    case "ext_complete":
+      return {
+        items: [
+          {
+            label: "Spec: citation header",
+            detail: "Spec Companion (VS Code Extension Host)",
+            documentation: "Insert a Spec: requirement citation comment",
+            insertText: `// Spec: \${1:${String(demoExtSettings["specCompanion.defaultPrefix"] ?? "APP-1")}}`,
+            isSnippet: true,
+          },
+        ],
+      };
+
+    case "ext_hover": {
+      const path = typeof args.path === "string" ? args.path : "";
+      const lineNo = typeof args.line === "number" ? args.line : 1;
+      const f = virtualFs.get(path);
+      const line = f?.workingContent.split("\n")[lineNo - 1] ?? "";
+      const m = line.match(/[A-Z]{2,5}-\d+/);
+      if (m) {
+        return {
+          contents: [
+            `Spec Requirement ${m[0]} — verified live by Spec Companion in the Atlas VS Code Extension Host.`,
+          ],
+        };
+      }
+      return { contents: [] };
+    }
+
+    case "ext_definition":
+      return { location: null };
+
+    case "ext_format_document":
+      return { edits: [] };
 
     default:
       return null;

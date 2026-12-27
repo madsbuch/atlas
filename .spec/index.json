@@ -12,7 +12,8 @@
       "requirements": [
         "#APP-1",
         "#APP-2",
-        "#APP-3"
+        "#APP-3",
+        "#APP-5"
       ]
     }
   ],
@@ -31,13 +32,18 @@
     },
     {
       "id": "APP-2",
-      "text": "A persistent navigation rail switches between `Files`, `Git`, `Spec` and `Agents`, preserving each surface's open selection and live terminal buffers and showing live counts of changed Git files, spec problems and running agent sessions.",
-      "version": 2,
+      "text": "A persistent navigation rail switches between `Files`, `Git`, `Spec`, `Agents` and `Extensions`, preserving each surface's open selection and live terminal buffers and showing live counts of changed Git files, spec problems, running agent sessions and enabled extensions.",
+      "version": 3,
       "history": [
         {
           "version": 1,
           "text": "A persistent navigation rail switches between `Files`, `Git` and `Spec`, preserving each surface's open selection and showing live counts of changed Git files and spec problems.",
           "reason": "Added the Agents surface to the primary rail to manage interactive CLI coding-agent sessions alongside Files, Git and Spec."
+        },
+        {
+          "version": 2,
+          "text": "A persistent navigation rail switches between `Files`, `Git`, `Spec` and `Agents`, preserving each surface's open selection and live terminal buffers and showing live counts of changed Git files, spec problems and running agent sessions.",
+          "reason": "Added the Extensions surface (`Ctrl+5` / `Cmd+5`) for installing, configuring and running VS Code extensions."
         }
       ],
       "related": [
@@ -45,26 +51,50 @@
         "git",
         "spec",
         "agents",
+        "extensions",
         "terminal"
       ]
     },
     {
       "id": "APP-3",
-      "text": "Keyboard shortcuts switch to `Files` (`Ctrl+1` or `Cmd+1`), `Git` (`Ctrl+2` or `Cmd+2`), `Spec` (`Ctrl+3` or `Cmd+3`) and `Agents` (`Ctrl+4` or `Cmd+4`), toggle the built-in terminal dock (`Ctrl+\\`` or `Cmd+\\``), open quick file jump (`Ctrl+P` or `Cmd+P`), save the active file (`Ctrl+S` or `Cmd+S`), and refresh workspace state (`Ctrl+R` or `Cmd+R`).",
-      "version": 2,
+      "text": "Keyboard shortcuts switch to `Files` (`Ctrl+1` or `Cmd+1`), `Git` (`Ctrl+2` or `Cmd+2`), `Spec` (`Ctrl+3` or `Cmd+3`), `Agents` (`Ctrl+4` or `Cmd+4`) and `Extensions` (`Ctrl+5` or `Cmd+5`), toggle the built-in terminal dock (`Ctrl+\\`` or `Cmd+\\``), open quick file jump (`Ctrl+P` or `Cmd+P`), open the command palette (`Ctrl+Shift+P` or `Cmd+Shift+P`), save the active file (`Ctrl+S` or `Cmd+S`), and refresh workspace state (`Ctrl+R` or `Cmd+R`).",
+      "version": 3,
       "history": [
         {
           "version": 1,
           "text": "Keyboard shortcuts switch to `Files` (`Ctrl+1` or `Cmd+1`), `Git` (`Ctrl+2` or `Cmd+2`) and `Spec` (`Ctrl+3` or `Cmd+3`), open quick file jump (`Ctrl+P` or `Cmd+P`), save the active file (`Ctrl+S` or `Cmd+S`), and refresh workspace state (`Ctrl+R` or `Cmd+R`).",
           "reason": "Added keyboard shortcuts for the Agents surface (`Ctrl+4` / `Cmd+4`) and the toggleable bottom terminal dock (`Ctrl+\\`` / `Cmd+\\``)."
+        },
+        {
+          "version": 2,
+          "text": "Keyboard shortcuts switch to `Files` (`Ctrl+1` or `Cmd+1`), `Git` (`Ctrl+2` or `Cmd+2`), `Spec` (`Ctrl+3` or `Cmd+3`) and `Agents` (`Ctrl+4` or `Cmd+4`), toggle the built-in terminal dock (`Ctrl+\\`` or `Cmd+\\``), open quick file jump (`Ctrl+P` or `Cmd+P`), save the active file (`Ctrl+S` or `Cmd+S`), and refresh workspace state (`Ctrl+R` or `Cmd+R`).",
+          "reason": "Added `Ctrl+5` / `Cmd+5` for the Extensions surface and `Ctrl+Shift+P` / `Cmd+Shift+P` for the command palette."
         }
       ]
     },
     {
       "id": "APP-4",
-      "text": "The theme setting chooses `system`, `light` or `dark`, defaults to `system`, and persists across restarts.",
+      "text": "The theme setting chooses `system`, `light`, `dark`, or any color theme contributed by an enabled VS Code extension, defaults to `system`, and persists across restarts.",
+      "version": 2,
+      "history": [
+        {
+          "version": 1,
+          "text": "The theme setting chooses `system`, `light` or `dark`, defaults to `system`, and persists across restarts.",
+          "reason": "Allowed selecting color themes contributed by installed VS Code extensions."
+        }
+      ],
       "related": [
-        "#DSN-1"
+        "#DSN-1",
+        "#EXT-2"
+      ]
+    },
+    {
+      "id": "APP-5",
+      "text": "Every split surface's left sidebar (default width `bar.sidebar-width`) and the bottom terminal dock (default height `bar.terminal-height`) have draggable splitter handles that resize smoothly with pointer capture, reset to default on double-click, and persist across restarts.",
+      "related": [
+        "#bar.sidebar-width",
+        "#bar.terminal-height",
+        "#TRM-1"
       ]
     }
   ]

@@ -25,7 +25,9 @@
         "#FIL-4",
         "#FIL-6",
         "#FIL-7",
-        "#FIL-8"
+        "#FIL-8",
+        "#FIL-10",
+        "#FIL-11"
       ]
     }
   ],
@@ -51,9 +53,18 @@
     },
     {
       "id": "FIL-5",
-      "text": "Binary files and files larger than `editor.max-file-bytes` are not opened as editable text; the editor pane reports the reason and the file's byte size.",
+      "text": "Non-image binary files and text files larger than `editor.max-file-bytes` are not opened as editable text; the editor pane reports the reason and the file's byte size.",
+      "version": 2,
+      "history": [
+        {
+          "version": 1,
+          "text": "Binary files and files larger than `editor.max-file-bytes` are not opened as editable text; the editor pane reports the reason and the file's byte size.",
+          "reason": "Image files (`PNG`, `JPEG`, `GIF`, `WEBP`, `SVG`, `ICO`, `BMP`, `AVIF`) now open in the built-in image viewer (`#FIL-10`) instead of showing an uneditable binary notice."
+        }
+      ],
       "related": [
-        "#editor.max-file-bytes"
+        "#editor.max-file-bytes",
+        "#FIL-10"
       ]
     },
     {
@@ -77,6 +88,17 @@
     {
       "id": "FIL-9",
       "text": "A new file can be created at a relative workspace path from the file explorer and opened directly in the editor."
+    },
+    {
+      "id": "FIL-10",
+      "text": "Selecting an image file (`png`, `jpg`, `jpeg`, `gif`, `webp`, `svg`, `ico`, `bmp`, `avif`) up to `editor.max-image-bytes` opens it in an interactive image viewer with zoom controls (`Fit`, `100%`, `-`, `+`), intrinsic pixel dimensions, backdrop switcher (`Checkerboard`, `Dark`, `Light`), and a `Preview` / `Edit SVG` toggle for `.svg` files.",
+      "related": [
+        "#editor.max-image-bytes"
+      ]
+    },
+    {
+      "id": "FIL-11",
+      "text": "The code editor renders a toggleable VS Code-style right-hand file minimap showing proportional syntax-colored lines, active cursor line, Git gutter change bars, extension diagnostic ticks, and a clickable/draggable viewport slider."
     }
   ],
   "values": [
@@ -86,6 +108,13 @@
       "value": 2097152,
       "unit": "bytes",
       "description": "Largest file opened as editable text in the editor."
+    },
+    {
+      "id": "editor.max-image-bytes",
+      "type": "number",
+      "value": 16777216,
+      "unit": "bytes",
+      "description": "Largest image file rendered in the built-in image viewer."
     }
   ]
 }

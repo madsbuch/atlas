@@ -15,7 +15,8 @@ What Atlas is meant to do lives in `.spec/`, following Better GitHub's spec form
   - `SPD-` — semantic `.spec` diffing and weakened-promise detection
   - `SRW-` — `.spec` rework draft overlay, agent handover prompt, and direct write to `.spec/`
   - `AGT-` — interactive PTY sessions for external CLI coding agents (`agy`, `pi`, `claude`, `opencode`, `codex`, custom), optional `git worktree` isolation, and direct `.spec` handover piping
-  - `TRM-` — toggleable multi-tab bottom shell terminal dock (`Ctrl+\`` / `Cmd+\``)
+  - `EXT-` — VS Code extensions manager (Open VSX search, `.vsix` installer, `~/.vscode/extensions` importer), declarative themes/snippets/settings, and supervised Bun/Node `vscode` Extension Host wired into CodeMirror 6 and the Command Palette
+  - `TRM-` — toggleable, resizable multi-tab bottom shell terminal dock (`Ctrl+\`` / `Cmd+\``)
   - `DSN-` — light/dark color palette, typography, radii and layout bars
   - `ENG-` — Rust + Elm architecture, typed port decoding, spec conformance checks
   - `DEV-` — strict separation between local development (`Atlas Dev`, `com.madsbuch.atlas.dev`, `dev/` state subdirectory, startup identifier refusal guard, `DEV` badge) and the installed production RPM (`Atlas`, `com.madsbuch.atlas`)

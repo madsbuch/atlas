@@ -1,11 +1,12 @@
 // Workspace file tree, safe path resolution, file reading/writing/creation,
-// binary & size guards, and per-line Git gutter markers.
-// Spec: FIL-1, FIL-3, FIL-4, FIL-5, FIL-6, FIL-7, FIL-8, FIL-9
+// image preview data URLs, binary & size guards, and per-line Git gutter markers.
+// Spec: FIL-1, FIL-3, FIL-4, FIL-5, FIL-6, FIL-7, FIL-8, FIL-9, FIL-10
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
+use base64::Engine;
 use serde::{Deserialize, Serialize};
 use walkdir::WalkDir;
 
@@ -13,8 +14,9 @@ use crate::diff::{gutter_markers_from_patch, GutterKind, GutterMarker};
 use crate::error::{AtlasError, AtlasResult};
 use crate::git_cmd::{is_git_repo, run_git};
 
-// Spec: FIL-5
+// Spec: FIL-5, FIL-10
 pub const MAX_EDITOR_FILE_BYTES: u64 = 2_097_152;
+pub const MAX_IMAGE_FILE_BYTES: u64 = 16_777_216;
 pub const MAX_WORKSPACE_FILES: usize = 20_000;
 
 pub fn is_heavy_vendor_or_build_dir(name: &str) -> bool {
@@ -81,6 +83,9 @@ pub struct OpenedFilePayload {
     pub size_bytes: u64,
     pub editable: bool,
     pub uneditable_reason: Option<String>,
+    pub is_image: bool,
+    pub image_mime: Option<String>,
+    pub image_data_url: Option<String>,
     pub content: String,
     pub disk_version: String,
     pub gutter: Vec<GutterMarker>,
@@ -148,9 +153,27 @@ pub fn detect_language(path: &str) -> String {
         "html" | "htm" | "svg" | "xml" => "html",
         "py" => "python",
         "toml" | "yaml" | "yml" | "sh" => "toml",
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "ico" | "bmp" | "avif" => "image",
         _ => "plain",
     }
     .to_string()
+}
+
+// Spec: FIL-10
+pub fn detect_image_mime(path: &str) -> Option<&'static str> {
+    let lower = path.to_ascii_lowercase();
+    let (_, ext) = lower.rsplit_once('.')?;
+    match ext {
+        "png" => Some("image/png"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "gif" => Some("image/gif"),
+        "webp" => Some("image/webp"),
+        "svg" => Some("image/svg+xml"),
+        "ico" => Some("image/x-icon"),
+        "bmp" => Some("image/bmp"),
+        "avif" => Some("image/avif"),
+        _ => None,
+    }
 }
 
 /// FNV-1a 64-bit content fingerprint used to detect external agent edits on disk.
@@ -514,7 +537,7 @@ fn compute_file_gutter(workspace: &Path, rel_path: &str, content: &str) -> Vec<G
     gutter_markers_from_patch(&diff_out.stdout_lossy())
 }
 
-// Spec: FIL-4, FIL-5, FIL-6, FIL-8
+// Spec: FIL-4, FIL-5, FIL-6, FIL-8, FIL-10
 pub fn read_workspace_file(workspace: &Path, rel_path: &str) -> AtlasResult<OpenedFilePayload> {
     let (full, clean_rel) = resolve_workspace_path(workspace, rel_path)?;
     let meta = fs::metadata(&full)
@@ -532,6 +555,66 @@ pub fn read_workspace_file(workspace: &Path, rel_path: &str) -> AtlasResult<Open
     let language = detect_language(&clean_rel);
     let size_bytes = meta.len();
 
+    if let Some(mime) = detect_image_mime(&clean_rel) {
+        if size_bytes > MAX_IMAGE_FILE_BYTES {
+            return Ok(OpenedFilePayload {
+                path: clean_rel,
+                name,
+                language,
+                size_bytes,
+                editable: false,
+                uneditable_reason: Some(format!(
+                    "Image exceeds the {MAX_IMAGE_FILE_BYTES} byte preview limit."
+                )),
+                is_image: false,
+                image_mime: Some(mime.to_string()),
+                image_data_url: None,
+                content: String::new(),
+                disk_version: format!("large-image:{size_bytes}"),
+                gutter: Vec::new(),
+            });
+        }
+        let bytes = fs::read(&full)?;
+        let disk_version = compute_disk_version(&bytes);
+        let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+        let data_url = format!("data:{mime};base64,{b64}");
+
+        if mime == "image/svg+xml" && size_bytes <= MAX_EDITOR_FILE_BYTES {
+            if let Ok(svg_content) = String::from_utf8(bytes) {
+                let gutter = compute_file_gutter(workspace, &clean_rel, &svg_content);
+                return Ok(OpenedFilePayload {
+                    path: clean_rel,
+                    name,
+                    language: "html".to_string(),
+                    size_bytes,
+                    editable: true,
+                    uneditable_reason: None,
+                    is_image: true,
+                    image_mime: Some(mime.to_string()),
+                    image_data_url: Some(data_url),
+                    content: svg_content,
+                    disk_version,
+                    gutter,
+                });
+            }
+        }
+
+        return Ok(OpenedFilePayload {
+            path: clean_rel,
+            name,
+            language,
+            size_bytes,
+            editable: false,
+            uneditable_reason: None,
+            is_image: true,
+            image_mime: Some(mime.to_string()),
+            image_data_url: Some(data_url),
+            content: String::new(),
+            disk_version,
+            gutter: Vec::new(),
+        });
+    }
+
     if size_bytes > MAX_EDITOR_FILE_BYTES {
         return Ok(OpenedFilePayload {
             path: clean_rel,
@@ -542,6 +625,9 @@ pub fn read_workspace_file(workspace: &Path, rel_path: &str) -> AtlasResult<Open
             uneditable_reason: Some(format!(
                 "File exceeds the {MAX_EDITOR_FILE_BYTES} byte editor limit."
             )),
+            is_image: false,
+            image_mime: None,
+            image_data_url: None,
             content: String::new(),
             disk_version: format!("large:{size_bytes}"),
             gutter: Vec::new(),
@@ -559,6 +645,9 @@ pub fn read_workspace_file(workspace: &Path, rel_path: &str) -> AtlasResult<Open
             size_bytes,
             editable: false,
             uneditable_reason: Some("Binary file cannot be opened as editable text.".to_string()),
+            is_image: false,
+            image_mime: None,
+            image_data_url: None,
             content: String::new(),
             disk_version: compute_disk_version(&bytes),
             gutter: Vec::new(),
@@ -573,6 +662,9 @@ pub fn read_workspace_file(workspace: &Path, rel_path: &str) -> AtlasResult<Open
             size_bytes,
             editable: false,
             uneditable_reason: Some("File is not valid UTF-8 text.".to_string()),
+            is_image: false,
+            image_mime: None,
+            image_data_url: None,
             content: String::new(),
             disk_version: compute_disk_version(&bytes),
             gutter: Vec::new(),
@@ -589,6 +681,9 @@ pub fn read_workspace_file(workspace: &Path, rel_path: &str) -> AtlasResult<Open
         size_bytes,
         editable: true,
         uneditable_reason: None,
+        is_image: false,
+        image_mime: None,
+        image_data_url: None,
         content,
         disk_version,
         gutter,
@@ -661,6 +756,30 @@ mod tests {
 
         let binary = read_workspace_file(root, "logo.bin").unwrap();
         assert!(!binary.editable);
+        assert!(!binary.is_image);
+
+        // Spec: FIL-10 — PNG and SVG open with base64 data URLs for the image viewer.
+        let tiny_png: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+        fs::write(root.join("icon.png"), tiny_png).unwrap();
+        let opened_png = read_workspace_file(root, "icon.png").unwrap();
+        assert!(opened_png.is_image);
+        assert!(!opened_png.editable);
+        assert_eq!(opened_png.image_mime.as_deref(), Some("image/png"));
+        assert!(opened_png
+            .image_data_url
+            .as_deref()
+            .unwrap()
+            .starts_with("data:image/png;base64,"));
+
+        fs::write(
+            root.join("badge.svg"),
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\"></svg>",
+        )
+        .unwrap();
+        let opened_svg = read_workspace_file(root, "badge.svg").unwrap();
+        assert!(opened_svg.is_image);
+        assert!(opened_svg.editable);
+        assert_eq!(opened_svg.image_mime.as_deref(), Some("image/svg+xml"));
 
         let created = create_workspace_file(root, "notes/todo.md").unwrap();
         assert!(created.editable);

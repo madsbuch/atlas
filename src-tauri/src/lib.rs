@@ -1,10 +1,12 @@
 // Tauri application state and async command handlers bridging Rust to Elm.
-// Runs filesystem, Git, and `.spec` I/O on background blocking workers so the
-// GTK/WebKit window thread renders immediately and never freezes.
-// Spec: APP-1, APP-4, FIL-1, FIL-4, FIL-7, FIL-9, GIT-1, GIT-2, GIT-5, SPC-1, SPC-6, SPD-1, SRW-1, SRW-4, SRW-5, AGT-1, AGT-2, TRM-2, ENG-1
+// Runs filesystem, Git, `.spec`, and VS Code extension I/O on background workers
+// so the GTK/WebKit window thread renders immediately and never freezes.
+// Spec: APP-1, APP-4, FIL-1, FIL-4, FIL-7, FIL-9, FIL-10, GIT-1, GIT-2, GIT-5, SPC-1, SPC-6, SPD-1, SRW-1, SRW-4, SRW-5, AGT-1, AGT-2, EXT-1, EXT-2, EXT-3, EXT-4, EXT-5, TRM-2, ENG-1
 
 pub mod diff;
 pub mod error;
+pub mod ext_host;
+pub mod extensions;
 pub mod files;
 pub mod git;
 pub mod git_cmd;
@@ -21,9 +23,16 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use tauri::{AppHandle, Manager, State};
 
 use crate::error::{AtlasError, AtlasResult};
+use crate::ext_host::ExtHostManager;
+use crate::extensions::{
+    build_extensions_snapshot, import_local_vscode_extensions, install_from_open_vsx,
+    install_local_vsix, install_starter_extension, save_extension_setting, search_open_vsx,
+    set_extension_enabled, uninstall_extension, ExtensionsSnapshot, MarketplaceExtension,
+};
 use crate::files::{
     create_workspace_file, list_workspace_files, read_workspace_file, write_workspace_file,
     FileTreePayload, OpenedFilePayload,
@@ -52,6 +61,7 @@ pub struct AppState {
     pub prefs: Mutex<AppPrefs>,
     pub watcher: WorkspaceWatcher,
     pub pty: PtyManager,
+    pub ext_host: ExtHostManager,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -550,6 +560,297 @@ async fn apply_rework_to_disk(
     .await
 }
 
+// ------------------------------------------------ VS Code Extensions & Host
+// Spec: EXT-1, EXT-2, EXT-3, EXT-4, EXT-5
+
+async fn refresh_extensions_and_host(
+    app: AppHandle,
+    state: &State<'_, AppState>,
+    workspace: Option<String>,
+) -> AtlasResult<ExtensionsSnapshot> {
+    let config_dir = state.config_dir.clone();
+    let (act, errs, cmds, rt) = state.ext_host.snapshot_status();
+    let (initial_snap, descriptors) = run_blocking(move || {
+        Ok(build_extensions_snapshot(
+            &config_dir,
+            &act,
+            &errs,
+            &cmds,
+            rt,
+        ))
+    })
+    .await?;
+
+    let _ = state
+        .ext_host
+        .sync_extensions(
+            &state.config_dir,
+            Some(app),
+            workspace.as_deref(),
+            &descriptors,
+            &initial_snap.settings,
+        )
+        .await;
+
+    let config_dir2 = state.config_dir.clone();
+    let (act2, errs2, cmds2, rt2) = state.ext_host.snapshot_status();
+    run_blocking(move || Ok(build_extensions_snapshot(&config_dir2, &act2, &errs2, &cmds2, rt2).0))
+        .await
+}
+
+#[tauri::command]
+async fn list_extensions(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    workspace: Option<String>,
+) -> AtlasResult<ExtensionsSnapshot> {
+    refresh_extensions_and_host(app, &state, workspace).await
+}
+
+#[tauri::command]
+async fn search_marketplace(query: String) -> AtlasResult<Vec<MarketplaceExtension>> {
+    search_open_vsx(&query).await
+}
+
+#[tauri::command]
+async fn install_marketplace_extension(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    namespace: String,
+    name: String,
+    download_url: Option<String>,
+    workspace: Option<String>,
+) -> AtlasResult<ExtensionsSnapshot> {
+    install_from_open_vsx(
+        &state.config_dir,
+        &namespace,
+        &name,
+        download_url.as_deref(),
+    )
+    .await?;
+    refresh_extensions_and_host(app, &state, workspace).await
+}
+
+#[tauri::command]
+async fn install_vsix_path(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+    workspace: Option<String>,
+) -> AtlasResult<ExtensionsSnapshot> {
+    let config_dir = state.config_dir.clone();
+    let trimmed = path.trim().to_string();
+    run_blocking(move || install_local_vsix(&config_dir, Path::new(&trimmed))).await?;
+    refresh_extensions_and_host(app, &state, workspace).await
+}
+
+#[tauri::command]
+async fn import_vscode_extensions(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    workspace: Option<String>,
+) -> AtlasResult<ExtensionsSnapshot> {
+    let config_dir = state.config_dir.clone();
+    run_blocking(move || import_local_vscode_extensions(&config_dir)).await?;
+    refresh_extensions_and_host(app, &state, workspace).await
+}
+
+#[tauri::command]
+async fn install_starter_pack(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    workspace: Option<String>,
+) -> AtlasResult<ExtensionsSnapshot> {
+    let config_dir = state.config_dir.clone();
+    run_blocking(move || install_starter_extension(&config_dir)).await?;
+    refresh_extensions_and_host(app, &state, workspace).await
+}
+
+#[tauri::command]
+async fn toggle_extension(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    extension_id: String,
+    enabled: bool,
+    workspace: Option<String>,
+) -> AtlasResult<ExtensionsSnapshot> {
+    let config_dir = state.config_dir.clone();
+    run_blocking(move || set_extension_enabled(&config_dir, &extension_id, enabled)).await?;
+    if !enabled {
+        state.ext_host.restart();
+    }
+    refresh_extensions_and_host(app, &state, workspace).await
+}
+
+#[tauri::command]
+async fn remove_extension(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    extension_id: String,
+    workspace: Option<String>,
+) -> AtlasResult<ExtensionsSnapshot> {
+    let config_dir = state.config_dir.clone();
+    run_blocking(move || uninstall_extension(&config_dir, &extension_id)).await?;
+    state.ext_host.restart();
+    refresh_extensions_and_host(app, &state, workspace).await
+}
+
+#[tauri::command]
+async fn update_extension_setting(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    key: String,
+    value: Value,
+    workspace: Option<String>,
+) -> AtlasResult<ExtensionsSnapshot> {
+    let config_dir = state.config_dir.clone();
+    run_blocking(move || save_extension_setting(&config_dir, &key, value)).await?;
+    refresh_extensions_and_host(app, &state, workspace).await
+}
+
+#[tauri::command]
+async fn ext_sync_document(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+    language: String,
+    content: String,
+    saved: bool,
+) -> AtlasResult<()> {
+    let (activated, _, _, _) = state.ext_host.snapshot_status();
+    if activated.is_empty() {
+        return Ok(());
+    }
+    let _ = state
+        .ext_host
+        .request(
+            &state.config_dir,
+            Some(app),
+            "doc/sync",
+            json!({
+                "path": path,
+                "language": language,
+                "content": content,
+                "saved": saved,
+            }),
+        )
+        .await;
+    Ok(())
+}
+
+#[tauri::command]
+async fn ext_execute_command(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    command: String,
+    args: Option<Vec<Value>>,
+) -> AtlasResult<Value> {
+    state
+        .ext_host
+        .request(
+            &state.config_dir,
+            Some(app),
+            "commands/execute",
+            json!({
+                "command": command,
+                "args": args.unwrap_or_default(),
+            }),
+        )
+        .await
+}
+
+#[tauri::command]
+async fn ext_complete(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+    line: u32,
+    col: u32,
+) -> AtlasResult<Value> {
+    let (activated, _, _, _) = state.ext_host.snapshot_status();
+    if activated.is_empty() {
+        return Ok(json!({ "items": [] }));
+    }
+    state
+        .ext_host
+        .request(
+            &state.config_dir,
+            Some(app),
+            "languages/complete",
+            json!({ "path": path, "line": line, "col": col }),
+        )
+        .await
+}
+
+#[tauri::command]
+async fn ext_hover(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+    line: u32,
+    col: u32,
+) -> AtlasResult<Value> {
+    let (activated, _, _, _) = state.ext_host.snapshot_status();
+    if activated.is_empty() {
+        return Ok(json!({ "contents": [] }));
+    }
+    state
+        .ext_host
+        .request(
+            &state.config_dir,
+            Some(app),
+            "languages/hover",
+            json!({ "path": path, "line": line, "col": col }),
+        )
+        .await
+}
+
+#[tauri::command]
+async fn ext_definition(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+    line: u32,
+    col: u32,
+) -> AtlasResult<Value> {
+    let (activated, _, _, _) = state.ext_host.snapshot_status();
+    if activated.is_empty() {
+        return Ok(json!({ "location": null }));
+    }
+    state
+        .ext_host
+        .request(
+            &state.config_dir,
+            Some(app),
+            "languages/definition",
+            json!({ "path": path, "line": line, "col": col }),
+        )
+        .await
+}
+
+#[tauri::command]
+async fn ext_format_document(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+) -> AtlasResult<Value> {
+    let (activated, _, _, _) = state.ext_host.snapshot_status();
+    if activated.is_empty() {
+        return Ok(json!({ "edits": [] }));
+    }
+    state
+        .ext_host
+        .request(
+            &state.config_dir,
+            Some(app),
+            "languages/format",
+            json!({ "path": path }),
+        )
+        .await
+}
+
+// ------------------------------------------------ Agent CLIs & PTYs
+
 #[tauri::command]
 async fn list_agent_clis() -> AtlasResult<Vec<AgentCliPreset>> {
     run_blocking(|| Ok(discover_agent_clis())).await
@@ -660,6 +961,7 @@ pub fn run() {
                 prefs: Mutex::new(prefs),
                 watcher: WorkspaceWatcher::default(),
                 pty: PtyManager::default(),
+                ext_host: ExtHostManager::default(),
             });
             Ok(())
         })
@@ -682,6 +984,21 @@ pub fn run() {
             discard_rework,
             review_rework,
             apply_rework_to_disk,
+            list_extensions,
+            search_marketplace,
+            install_marketplace_extension,
+            install_vsix_path,
+            import_vscode_extensions,
+            install_starter_pack,
+            toggle_extension,
+            remove_extension,
+            update_extension_setting,
+            ext_sync_document,
+            ext_execute_command,
+            ext_complete,
+            ext_hover,
+            ext_definition,
+            ext_format_document,
             list_agent_clis,
             list_pty_sessions,
             spawn_agent_session,

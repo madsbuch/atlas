@@ -1,7 +1,7 @@
 module View.TerminalDock exposing (viewTerminalDock)
 
 -- Multi-tab bottom built-in shell terminal dock (`Ctrl+\`` / `Cmd+\``).
--- Spec: TRM-1, TRM-2, TRM-3, TRM-4
+-- Spec: APP-5, TRM-1, TRM-2, TRM-3, TRM-4
 
 import Html exposing (..)
 import Html.Attributes exposing (..)
@@ -38,7 +38,8 @@ viewTerminalDock model =
                     |> Maybe.andThen (\aid -> List.head (List.filter (\s -> s.id == aid) shellTabs))
         in
         section [ class "terminal-dock", attribute "aria-label" "Built-in workspace terminal" ]
-            [ div [ class "terminal-tabbar" ]
+            [ node "atlas-pane-resizer" [ attribute "axis" "y" ] []
+            , div [ class "terminal-tabbar" ]
                 [ div [ class "terminal-tabs" ]
                     (List.map (viewTab activeId) shellTabs
                         ++ [ button

@@ -8,7 +8,7 @@ module View.SpecView exposing
 -- Better GitHub's `.spec` browser, search/index, semantic branch/working comparison,
 -- rework forms, direct `.spec/` disk apply, and direct handover into in-app CLI
 -- agent PTY sessions.
--- Spec: SPC-1, SPC-2, SPC-3, SPC-4, SPC-5, SPC-6, SPD-1, SRW-1, SRW-2, SRW-3, SRW-4, SRW-5, AGT-5
+-- Spec: APP-5, SPC-1, SPC-2, SPC-3, SPC-4, SPC-5, SPC-6, SPD-1, SRW-1, SRW-2, SRW-3, SRW-4, SRW-5, AGT-5
 
 import Dict exposing (Dict)
 import Html exposing (..)
@@ -55,6 +55,7 @@ viewSpecSurface model =
                         else
                             div [ class "split-pane", style "flex" "1" ]
                                 [ viewSpecOutlineSidebar model spec
+                                , node "atlas-pane-resizer" [ attribute "axis" "x" ] []
                                 , viewSpecMainReader model spec
                                 ]
         , viewReworkReviewModal model

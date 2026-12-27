@@ -90,6 +90,15 @@ textarea {
   gap: 8px;
 }
 
+.topbar-left {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.topbar-right {
+  flex-shrink: 0;
+}
+
 .brand-pill {
   display: inline-flex;
   align-items: center;
@@ -153,6 +162,7 @@ textarea {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  white-space: nowrap;
   font-size: 11.5px;
   color: var(--fg-muted);
   padding: 3px 8px;
@@ -259,8 +269,8 @@ textarea {
 /* Spec: AGT-2, TRM-1, TRM-3, TRM-4 */
 .terminal-dock {
   height: var(--terminal-h);
-  min-height: 180px;
-  border-top: 1px solid var(--border);
+  min-height: 130px;
+  border-top: none;
   background: var(--bg-inset);
   display: flex;
   flex-direction: column;
@@ -623,7 +633,20 @@ atlas-terminal .xterm .xterm-viewport {
   border-color: transparent;
 }
 
-/* Split layout used by Files, Git, and Spec */
+/* Split layout used by Files, Git, Spec, Agents, and Extensions */
+/* Spec: APP-5, FIL-11, FIL-10, EXT-5 */
+body.atlas-resizing-x,
+body.atlas-resizing-x * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
+body.atlas-resizing-y,
+body.atlas-resizing-y * {
+  cursor: row-resize !important;
+  user-select: none !important;
+}
+
 .split-pane {
   display: flex;
   width: 100%;
@@ -633,10 +656,11 @@ atlas-terminal .xterm .xterm-viewport {
 }
 
 .side-column {
-  width: 310px;
-  min-width: 250px;
-  max-width: 400px;
-  border-right: 1px solid var(--border);
+  width: var(--sidebar-w);
+  min-width: 190px;
+  max-width: 720px;
+  flex-shrink: 0;
+  border-right: none;
   background: var(--bg-subtle);
   display: flex;
   flex-direction: column;
@@ -644,8 +668,68 @@ atlas-terminal .xterm .xterm-viewport {
 }
 
 .side-column.wide {
-  width: 360px;
-  max-width: 440px;
+  width: var(--sidebar-w);
+  max-width: 720px;
+}
+
+atlas-pane-resizer[axis="x"] {
+  display: block;
+  width: 5px;
+  min-width: 5px;
+  height: 100%;
+  cursor: col-resize;
+  background: transparent;
+  position: relative;
+  flex-shrink: 0;
+  z-index: 5;
+}
+
+atlas-pane-resizer[axis="x"]::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 1px;
+  background: var(--border);
+  transition: background-color 0.12s ease, width 0.12s ease;
+}
+
+atlas-pane-resizer[axis="x"]:hover::after,
+atlas-pane-resizer[axis="x"].dragging::after {
+  left: 1px;
+  width: 3px;
+  background: var(--accent);
+}
+
+atlas-pane-resizer[axis="y"] {
+  display: block;
+  height: 6px;
+  min-height: 6px;
+  width: 100%;
+  cursor: row-resize;
+  background: transparent;
+  position: relative;
+  flex-shrink: 0;
+  z-index: 5;
+}
+
+atlas-pane-resizer[axis="y"]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 2px;
+  height: 1px;
+  background: var(--border);
+  transition: background-color 0.12s ease, height 0.12s ease;
+}
+
+atlas-pane-resizer[axis="y"]:hover::after,
+atlas-pane-resizer[axis="y"].dragging::after {
+  top: 1px;
+  height: 3px;
+  background: var(--accent);
 }
 
 .side-header {
@@ -800,12 +884,160 @@ atlas-terminal .xterm .xterm-viewport {
 }
 
 atlas-editor {
-  display: block;
+  display: flex;
+  flex-direction: row;
   flex: 1;
   min-height: 0;
   width: 100%;
   height: 100%;
   overflow: hidden;
+  position: relative;
+}
+
+atlas-editor .atlas-cm-host {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+atlas-editor .atlas-minimap {
+  width: 88px;
+  min-width: 88px;
+  height: 100%;
+  position: relative;
+  border-left: 1px solid var(--border-muted);
+  background: var(--bg-subtle);
+  cursor: pointer;
+  user-select: none;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+atlas-editor .atlas-minimap-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+atlas-editor .atlas-minimap-slider {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  background: var(--fg-subtle);
+  opacity: 0.16;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  pointer-events: none;
+}
+
+atlas-editor .atlas-minimap:hover .atlas-minimap-slider,
+atlas-editor .atlas-minimap.dragging .atlas-minimap-slider {
+  background: var(--accent);
+  opacity: 0.26;
+}
+
+.atlas-ext-hover {
+  padding: 8px 10px;
+  max-width: 460px;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  color: var(--fg);
+}
+
+/* Image Viewer */
+/* Spec: FIL-10 */
+.image-viewer-shell {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-inset);
+}
+
+.image-stage {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.image-stage.bg-checker {
+  background-color: var(--bg-inset);
+  background-image:
+    linear-gradient(45deg, var(--border-muted) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--border-muted) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--border-muted) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--border-muted) 75%);
+  background-size: 20px 20px;
+  background-position:
+    0 0,
+    0 10px,
+    10px -10px,
+    -10px 0;
+}
+
+.image-stage.bg-dark {
+  background: #0d1117;
+}
+
+.image-stage.bg-light {
+  background: #ffffff;
+}
+
+.image-preview-el {
+  display: block;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.18);
+  border-radius: 4px;
+  image-rendering: auto;
+}
+
+.image-preview-el.fit {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+/* Bottom Extension Host Status Bar */
+/* Spec: EXT-5 */
+.ext-statusbar {
+  height: 24px;
+  min-height: 24px;
+  padding: 0 10px;
+  background: var(--bg-subtle);
+  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 11.5px;
+  color: var(--fg-muted);
+  user-select: none;
+}
+
+.ext-status-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: none;
+  background: transparent;
+  color: var(--fg-muted);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.ext-status-item:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
 }
 
 atlas-editor .cm-editor {

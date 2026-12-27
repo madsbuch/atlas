@@ -23,13 +23,18 @@
     },
     {
       "id": "DSN-2",
-      "text": "Font stacks, radii and bar dimensions in `src/styles/theme.css` match `font.body`, `font.mono`, `shape.radius`, `shape.radius-lg`, `bar.top-height`, `bar.rail-width` and `bar.terminal-height`.",
-      "version": 2,
+      "text": "Font stacks, radii and bar dimensions in `src/styles/theme.css` match `font.body`, `font.mono`, `shape.radius`, `shape.radius-lg`, `bar.top-height`, `bar.rail-width`, `bar.sidebar-width` and `bar.terminal-height`.",
+      "version": 3,
       "history": [
         {
           "version": 1,
           "text": "Font stacks, radii and bar dimensions in `src/styles/theme.css` match `font.body`, `font.mono`, `shape.radius`, `shape.radius-lg`, `bar.top-height` and `bar.rail-width`.",
           "reason": "Added `bar.terminal-height` for the built-in bottom terminal dock."
+        },
+        {
+          "version": 2,
+          "text": "Font stacks, radii and bar dimensions in `src/styles/theme.css` match `font.body`, `font.mono`, `shape.radius`, `shape.radius-lg`, `bar.top-height`, `bar.rail-width` and `bar.terminal-height`.",
+          "reason": "Added `bar.sidebar-width` as the default width token for resizable left sidebars."
         }
       ]
     }
@@ -383,6 +388,12 @@
       "type": "dimension",
       "value": "60px",
       "description": "Width of the left primary navigation rail."
+    },
+    {
+      "id": "bar.sidebar-width",
+      "type": "dimension",
+      "value": "310px",
+      "description": "Default width of resizable left sidebars across surfaces."
     },
     {
       "id": "bar.terminal-height",

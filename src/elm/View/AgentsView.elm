@@ -4,7 +4,7 @@ module View.AgentsView exposing (viewAgentsSurface)
 -- new-session launcher, active PTY session roster, optional `git worktree`
 -- branch isolation, and interactive xterm terminals for external CLI coding
 -- agents (`agy`, `pi`, `claude`, `opencode`, `codex`, or custom commands).
--- Spec: AGT-1, AGT-2, AGT-3, AGT-4, AGT-5, AGT-6
+-- Spec: APP-5, AGT-1, AGT-2, AGT-3, AGT-4, AGT-5, AGT-6
 
 import Html exposing (..)
 import Html.Attributes exposing (..)
@@ -42,6 +42,7 @@ viewAgentsSurface model =
         in
         div [ class "split-pane" ]
             [ viewAgentsSidebar model agentSessions (Maybe.map .id selected)
+            , node "atlas-pane-resizer" [ attribute "axis" "x" ] []
             , viewActiveAgentTerminal model selected
             ]
 

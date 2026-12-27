@@ -292,6 +292,7 @@ describe("Atlas .spec conformance", () => {
       ["shape.radius-lg", "radius-lg"],
       ["bar.top-height", "appbar-h"],
       ["bar.rail-width", "rail-w"],
+      ["bar.sidebar-width", "sidebar-w"],
       ["bar.terminal-height", "terminal-h"],
     ] as const;
 
@@ -302,6 +303,9 @@ describe("Atlas .spec conformance", () => {
     const filesRs = readFileSync(join(ROOT, "src-tauri/src/files.rs"), "utf8").replaceAll("_", "");
     expect(
       filesRs.includes(`MAXEDITORFILEBYTES: u64 = ${String(spec.values.get("editor.max-file-bytes")?.value)};`),
+    ).toBe(true);
+    expect(
+      filesRs.includes(`MAXIMAGEFILEBYTES: u64 = ${String(spec.values.get("editor.max-image-bytes")?.value)};`),
     ).toBe(true);
 
     const watcherRs = readFileSync(join(ROOT, "src-tauri/src/watcher.rs"), "utf8");

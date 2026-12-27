@@ -1,7 +1,7 @@
 module Types exposing (..)
 
 -- Core Elm domain types and TEA messages for Atlas.
--- Spec: APP-1, APP-2, APP-4, FIL-1, FIL-4, GIT-2, GIT-5, SPC-1, SPD-1, SRW-1, AGT-1, AGT-3, TRM-1
+-- Spec: APP-1, APP-2, APP-4, APP-5, FIL-1, FIL-4, FIL-10, FIL-11, GIT-2, GIT-5, SPC-1, SPD-1, SRW-1, AGT-1, AGT-3, EXT-1, EXT-2, EXT-5, TRM-1
 
 import Dict exposing (Dict)
 import Json.Decode as Decode
@@ -14,6 +14,7 @@ type Surface
     | GitSurface
     | SpecSurface
     | AgentsSurface
+    | ExtensionsSurface
 
 
 type alias Flags =
@@ -105,6 +106,9 @@ type alias OpenedFilePayload =
     , sizeBytes : Int
     , editable : Bool
     , uneditableReason : Maybe String
+    , isImage : Bool
+    , imageMime : Maybe String
+    , imageDataUrl : Maybe String
     , content : String
     , diskVersion : String
     , gutter : List GutterMarker
@@ -118,6 +122,13 @@ type alias EditorBuffer =
     , sizeBytes : Int
     , editable : Bool
     , uneditableReason : Maybe String
+    , isImage : Bool
+    , imageMime : Maybe String
+    , imageDataUrl : Maybe String
+    , viewSvgSource : Bool
+    , imageZoom : Int
+    , imageBackdrop : String
+    , imageDimensions : Maybe ( Int, Int )
     , savedContent : String
     , currentContent : String
     , dirty : Bool
@@ -128,6 +139,111 @@ type alias EditorBuffer =
     , cursorLine : Int
     , cursorCol : Int
     , jumpToLine : Int
+    }
+
+
+type alias EditorDiagnostic =
+    { line : Int
+    , col : Int
+    , endLine : Int
+    , endCol : Int
+    , message : String
+    , severity : String
+    , source : String
+    }
+
+
+-- VS CODE EXTENSIONS
+
+
+type ExtensionsTab
+    = InstalledExtensionsTab
+    | MarketplaceExtensionsTab
+
+
+type alias ExtTheme =
+    { id : String
+    , label : String
+    , extensionId : String
+    , isDark : Bool
+    }
+
+
+type alias ExtCommand =
+    { command : String
+    , title : String
+    , category : Maybe String
+    , extensionId : String
+    }
+
+
+type alias ExtSetting =
+    { key : String
+    , title : String
+    , description : String
+    , valueType : String
+    , defaultDisplay : String
+    , currentDisplay : String
+    , boolValue : Bool
+    , enumValues : List String
+    , extensionId : String
+    }
+
+
+type alias InstalledExtension =
+    { id : String
+    , publisher : String
+    , name : String
+    , displayName : String
+    , version : String
+    , description : String
+    , enabled : Bool
+    , hasRuntime : Bool
+    , activeInHost : Bool
+    , activationError : Maybe String
+    , installPath : String
+    , iconDataUrl : Maybe String
+    , categories : List String
+    , themes : List ExtTheme
+    , commands : List ExtCommand
+    , settings : List ExtSetting
+    , snippetsCount : Int
+    }
+
+
+type alias ExtensionsSnapshot =
+    { extensions : List InstalledExtension
+    , themes : List ExtTheme
+    , commands : List ExtCommand
+    , hostRuntime : Maybe String
+    }
+
+
+type alias MarketplaceExtension =
+    { id : String
+    , namespace : String
+    , name : String
+    , displayName : String
+    , version : String
+    , description : String
+    , downloadCount : Int
+    , iconUrl : Maybe String
+    , downloadUrl : Maybe String
+    }
+
+
+type alias ExtStatusBarItem =
+    { id : String
+    , text : String
+    , tooltip : String
+    , command : Maybe String
+    }
+
+
+type alias ExtWebviewPanel =
+    { id : String
+    , title : String
+    , html : String
     }
 
 
@@ -716,6 +832,7 @@ type alias Model =
     , newFileOpen : Bool
     , newFilePathInput : String
     , activeBuffer : Maybe EditorBuffer
+    , showMinimap : Bool
     , pendingCheckOnDiskChange : Bool
     , pendingJumpLine : Int
 
@@ -762,6 +879,23 @@ type alias Model =
     , agentQuickPrompt : String
     , terminalDockOpen : Bool
     , activeTerminalId : Maybe String
+
+    -- VS Code extensions & Command Palette
+    , extensionsSnapshot : Maybe ExtensionsSnapshot
+    , extensionsTab : ExtensionsTab
+    , selectedExtensionId : Maybe String
+    , marketplaceQuery : String
+    , marketplaceResults : List MarketplaceExtension
+    , marketplaceLoading : Bool
+    , vsixInstallOpen : Bool
+    , vsixPathInput : String
+    , extDiagnostics : Dict String (List EditorDiagnostic)
+    , extStatusBar : List ExtStatusBarItem
+    , extOutputLines : List String
+    , extOutputOpen : Bool
+    , extWebview : Maybe ExtWebviewPanel
+    , commandPaletteOpen : Bool
+    , commandPaletteQuery : String
     }
 
 
@@ -793,6 +927,13 @@ type Msg
     | SaveActiveFile
     | ReloadFromDiskConflict
     | OverwriteDiskConflict
+    | ToggleEditorMinimap
+    | FormatActiveFile
+    | EditorGoToDefinition { path : String, line : Int }
+    | SetImageZoom Int
+    | SetImageBackdrop String
+    | ImageLoadedDimensions Int Int
+    | ToggleSvgSourceView
       -- Git
     | SetGitMode String String
     | SelectGitBranchTarget String
@@ -862,3 +1003,24 @@ type Msg
     | DispatchTaskToAgent String String
     | SendPromptToActiveAgent String
     | PrepareNewAgentWithPrompt String String
+      -- VS Code Extensions & Command Palette
+    | SetExtensionsTab ExtensionsTab
+    | SelectExtension String
+    | UpdateMarketplaceQuery String
+    | SubmitMarketplaceSearch
+    | InstallMarketplaceExt MarketplaceExtension
+    | InstallStarterExtensionPack
+    | ImportLocalVsCodeExts
+    | ToggleVsixPathForm Bool
+    | UpdateVsixPathInput String
+    | SubmitInstallVsixPath
+    | ToggleExtensionEnabled String Bool
+    | UninstallExtension String
+    | UpdateExtSettingBool String Bool
+    | UpdateExtSettingString String String
+    | ExecuteExtCommand String
+    | ToggleExtOutput Bool
+    | CloseExtWebview
+    | ToggleCommandPalette Bool
+    | UpdateCommandPaletteQuery String
+    | SubmitCommandPalette

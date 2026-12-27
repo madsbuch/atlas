@@ -3,13 +3,22 @@ module Decoders exposing
     , agentCliListDecoder
     , bootstrapDecoder
     , directoryListingDecoder
+    , encodeDiagnostics
     , encodeGutterMarkers
     , encodeSpecItem
     , envelopeDecoder
+    , extDiagnosticsEventDecoder
+    , extEventNameDecoder
+    , extMessageEventDecoder
+    , extOutputEventDecoder
+    , extStatusBarEventDecoder
+    , extWebviewEventDecoder
+    , extensionsSnapshotDecoder
     , fileDiffDecoder
     , fileTreeDecoder
     , gitOverviewDecoder
     , loadedSpecDecoder
+    , marketplaceListDecoder
     , openedFileDecoder
     , ptyExitDecoder
     , ptySessionDecoder
@@ -216,9 +225,203 @@ openedFileDecoder =
         |> andMap (Decode.field "sizeBytes" Decode.int)
         |> andMap (Decode.field "editable" Decode.bool)
         |> andMap (optField "uneditableReason" Decode.string)
+        |> andMap (Decode.oneOf [ Decode.field "isImage" Decode.bool, Decode.succeed False ])
+        |> andMap (optField "imageMime" Decode.string)
+        |> andMap (optField "imageDataUrl" Decode.string)
         |> andMap (Decode.field "content" Decode.string)
         |> andMap (Decode.field "diskVersion" Decode.string)
         |> andMap (listField "gutter" gutterMarkerDecoder)
+
+
+encodeDiagnostics : List EditorDiagnostic -> Encode.Value
+encodeDiagnostics list =
+    Encode.list
+        (\d ->
+            Encode.object
+                [ ( "line", Encode.int d.line )
+                , ( "col", Encode.int d.col )
+                , ( "endLine", Encode.int d.endLine )
+                , ( "endCol", Encode.int d.endCol )
+                , ( "message", Encode.string d.message )
+                , ( "severity", Encode.string d.severity )
+                , ( "source", Encode.string d.source )
+                ]
+        )
+        list
+
+
+-- VS CODE EXTENSIONS
+
+
+extThemeDecoder : Decoder ExtTheme
+extThemeDecoder =
+    Decode.map4 ExtTheme
+        (Decode.field "id" Decode.string)
+        (Decode.field "label" Decode.string)
+        (Decode.field "extensionId" Decode.string)
+        (Decode.oneOf [ Decode.field "isDark" Decode.bool, Decode.succeed True ])
+
+
+extCommandDecoder : Decoder ExtCommand
+extCommandDecoder =
+    Decode.map4 ExtCommand
+        (Decode.field "command" Decode.string)
+        (Decode.field "title" Decode.string)
+        (optField "category" Decode.string)
+        (Decode.field "extensionId" Decode.string)
+
+
+anyValueToString : Decode.Value -> String
+anyValueToString val =
+    case Decode.decodeValue Decode.string val of
+        Ok s ->
+            s
+
+        Err _ ->
+            case Decode.decodeValue Decode.bool val of
+                Ok True ->
+                    "true"
+
+                Ok False ->
+                    "false"
+
+                Err _ ->
+                    case Decode.decodeValue Decode.float val of
+                        Ok f ->
+                            String.fromFloat f
+
+                        Err _ ->
+                            ""
+
+
+extSettingDecoder : Decoder ExtSetting
+extSettingDecoder =
+    Decode.succeed ExtSetting
+        |> andMap (Decode.field "key" Decode.string)
+        |> andMap (Decode.field "title" Decode.string)
+        |> andMap (Decode.field "description" Decode.string)
+        |> andMap (Decode.field "valueType" Decode.string)
+        |> andMap (Decode.map anyValueToString (Decode.field "defaultValue" Decode.value))
+        |> andMap (Decode.map anyValueToString (Decode.field "currentValue" Decode.value))
+        |> andMap
+            (Decode.oneOf
+                [ Decode.field "currentValue" Decode.bool
+                , Decode.field "defaultValue" Decode.bool
+                , Decode.succeed False
+                ]
+            )
+        |> andMap (listField "enumValues" Decode.string)
+        |> andMap (Decode.field "extensionId" Decode.string)
+
+
+installedExtensionDecoder : Decoder InstalledExtension
+installedExtensionDecoder =
+    Decode.succeed InstalledExtension
+        |> andMap (Decode.field "id" Decode.string)
+        |> andMap (Decode.field "publisher" Decode.string)
+        |> andMap (Decode.field "name" Decode.string)
+        |> andMap (Decode.field "displayName" Decode.string)
+        |> andMap (Decode.field "version" Decode.string)
+        |> andMap (Decode.field "description" Decode.string)
+        |> andMap (Decode.field "enabled" Decode.bool)
+        |> andMap (Decode.field "hasRuntime" Decode.bool)
+        |> andMap (Decode.field "activeInHost" Decode.bool)
+        |> andMap (optField "activationError" Decode.string)
+        |> andMap (Decode.field "installPath" Decode.string)
+        |> andMap (optField "iconDataUrl" Decode.string)
+        |> andMap (listField "categories" Decode.string)
+        |> andMap (listField "themes" extThemeDecoder)
+        |> andMap (listField "commands" extCommandDecoder)
+        |> andMap (listField "settings" extSettingDecoder)
+        |> andMap (Decode.oneOf [ Decode.field "snippetsCount" Decode.int, Decode.succeed 0 ])
+
+
+extensionsSnapshotDecoder : Decoder ExtensionsSnapshot
+extensionsSnapshotDecoder =
+    Decode.map4 ExtensionsSnapshot
+        (listField "extensions" installedExtensionDecoder)
+        (listField "themes" extThemeDecoder)
+        (listField "commands" extCommandDecoder)
+        (optField "hostRuntime" Decode.string)
+
+
+marketplaceExtensionDecoder : Decoder MarketplaceExtension
+marketplaceExtensionDecoder =
+    Decode.succeed MarketplaceExtension
+        |> andMap (Decode.field "id" Decode.string)
+        |> andMap (Decode.field "namespace" Decode.string)
+        |> andMap (Decode.field "name" Decode.string)
+        |> andMap (Decode.field "displayName" Decode.string)
+        |> andMap (Decode.field "version" Decode.string)
+        |> andMap (Decode.field "description" Decode.string)
+        |> andMap (Decode.oneOf [ Decode.field "downloadCount" Decode.int, Decode.succeed 0 ])
+        |> andMap (optField "iconUrl" Decode.string)
+        |> andMap (optField "downloadUrl" Decode.string)
+
+
+marketplaceListDecoder : Decoder (List MarketplaceExtension)
+marketplaceListDecoder =
+    Decode.list marketplaceExtensionDecoder
+
+
+extEventNameDecoder : Decoder ( String, Decode.Value )
+extEventNameDecoder =
+    Decode.map2 Tuple.pair
+        (Decode.field "event" Decode.string)
+        (Decode.oneOf [ Decode.field "data" Decode.value, Decode.succeed Encode.null ])
+
+
+editorDiagnosticDecoder : Decoder EditorDiagnostic
+editorDiagnosticDecoder =
+    Decode.succeed EditorDiagnostic
+        |> andMap (Decode.field "line" Decode.int)
+        |> andMap (Decode.field "col" Decode.int)
+        |> andMap (Decode.field "endLine" Decode.int)
+        |> andMap (Decode.field "endCol" Decode.int)
+        |> andMap (Decode.field "message" Decode.string)
+        |> andMap (Decode.field "severity" Decode.string)
+        |> andMap (Decode.field "source" Decode.string)
+
+
+extDiagnosticsEventDecoder : Decoder ( String, List EditorDiagnostic )
+extDiagnosticsEventDecoder =
+    Decode.map2 Tuple.pair
+        (Decode.field "path" Decode.string)
+        (listField "diagnostics" editorDiagnosticDecoder)
+
+
+extStatusBarItemDecoder : Decoder ExtStatusBarItem
+extStatusBarItemDecoder =
+    Decode.map4 ExtStatusBarItem
+        (Decode.field "id" Decode.string)
+        (Decode.field "text" Decode.string)
+        (Decode.oneOf [ Decode.field "tooltip" Decode.string, Decode.succeed "" ])
+        (optField "command" Decode.string)
+
+
+extStatusBarEventDecoder : Decoder (List ExtStatusBarItem)
+extStatusBarEventDecoder =
+    listField "items" extStatusBarItemDecoder
+
+
+extOutputEventDecoder : Decoder String
+extOutputEventDecoder =
+    Decode.map2 (\ch ln -> "[" ++ ch ++ "] " ++ ln)
+        (Decode.oneOf [ Decode.field "channel" Decode.string, Decode.succeed "ext" ])
+        (Decode.oneOf [ Decode.field "line" Decode.string, Decode.succeed "" ])
+
+
+extMessageEventDecoder : Decoder String
+extMessageEventDecoder =
+    Decode.field "message" Decode.string
+
+
+extWebviewEventDecoder : Decoder ExtWebviewPanel
+extWebviewEventDecoder =
+    Decode.map3 ExtWebviewPanel
+        (Decode.field "id" Decode.string)
+        (Decode.field "title" Decode.string)
+        (Decode.field "html" Decode.string)
 
 
 

@@ -1,10 +1,13 @@
 module View.FilesView exposing (rankFiles, viewFilesSurface, viewQuickJumpModal)
 
--- Workspace file explorer tree, quick-jump modal (`Ctrl+P` / `Cmd+P`), and
--- `<atlas-editor>` CodeMirror 6 host with Git gutter markers and disk-conflict safety.
--- Spec: FIL-1, FIL-2, FIL-3, FIL-4, FIL-5, FIL-6, FIL-7, FIL-8, FIL-9
+-- Workspace file explorer tree, quick-jump modal (`Ctrl+P` / `Cmd+P`),
+-- interactive Image Viewer (`PNG`, `JPEG`, `GIF`, `WEBP`, `SVG`, `ICO`, `BMP`, `AVIF`),
+-- and `<atlas-editor>` CodeMirror 6 host with right-hand Canvas Minimap,
+-- Git gutter markers, VS Code Extension diagnostics, and disk-conflict safety.
+-- Spec: APP-5, FIL-1, FIL-2, FIL-3, FIL-4, FIL-5, FIL-6, FIL-7, FIL-8, FIL-9, FIL-10, FIL-11, EXT-4
 
 import Decoders
+import Dict
 import Html exposing (..)
 import Html.Attributes exposing (..)
 import Html.Events exposing (on, onClick, onInput, onSubmit)
@@ -18,6 +21,7 @@ viewFilesSurface : Model -> Html Msg
 viewFilesSurface model =
     div [ class "split-pane" ]
         [ viewExplorerSidebar model
+        , node "atlas-pane-resizer" [ attribute "axis" "x" ] []
         , viewEditorMain model
         ]
 
@@ -191,11 +195,29 @@ viewTreeNode depth expanded activePath node =
             , style "padding-left" padLeft
             , onClick (OpenFile node.path 0)
             ]
-            [ span [ class "tree-chevron" ] [ text "·" ]
+            [ span [ class "tree-chevron" ]
+                [ text
+                    (if isImageFilename node.name then
+                        "🖼"
+
+                     else
+                        "·"
+                    )
+                ]
             , span [ class "tree-name" ] [ text node.name ]
             , viewStatusBadge node.gitStatus
             ]
         ]
+
+
+isImageFilename : String -> Bool
+isImageFilename name =
+    let
+        low =
+            String.toLower name
+    in
+    List.any (\ext -> String.endsWith ext low)
+        [ ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".ico", ".bmp", ".avif" ]
 
 
 viewFilteredFileRow : Maybe String -> FlatFileEntry -> Html Msg
@@ -257,60 +279,51 @@ viewEditorMain model =
         (case model.activeBuffer of
             Nothing ->
                 [ div [ class "empty-state" ]
-                    [ h3 [] [ text "Select a file to inspect or edit" ]
-                    , p [] [ text "Pick any file in the explorer on the left, or press Ctrl+P / Cmd+P to jump by name." ]
+                    [ h3 [] [ text "Select a file or image to inspect" ]
+                    , p [] [ text "Pick any code file or image (PNG, JPG, SVG, WEBP, GIF, ICO) in the explorer on the left, or press Ctrl+P / Cmd+P to jump by name." ]
                     , button [ class "btn", onClick (ToggleQuickJump True) ] [ text "Quick Jump to File (Ctrl+P)" ]
                     ]
                 ]
 
             Just buf ->
+                let
+                    showingImage =
+                        buf.isImage && not buf.viewSvgSource && buf.imageDataUrl /= Nothing
+
+                    diags =
+                        Dict.get buf.path model.extDiagnostics |> Maybe.withDefault []
+                in
                 [ div [ class "main-header" ]
-                    [ div [ style "display" "flex", style "align-items" "center", style "gap" "8px", style "min-width" "0" ]
+                    [ div [ style "display" "flex", style "align-items" "center", style "gap" "8px", style "min-width" "0", style "flex-wrap" "wrap" ]
                         [ if buf.dirty then
                             span [ class "dirty-dot", title "Unsaved changes" ] []
 
                           else
                             text ""
                         , span [ class "mono", style "font-weight" "600" ] [ text buf.path ]
-                        , span [ class "badge" ] [ text buf.language ]
-                        , span [ style "font-size" "11.5px", style "color" "var(--fg-muted)" ] [ text (formatBytes buf.sizeBytes) ]
+                        , span [ class "badge" ]
+                            [ text (Maybe.withDefault buf.language buf.imageMime) ]
+                        , case buf.imageDimensions of
+                            Just ( w, h ) ->
+                                if buf.isImage then
+                                    span [ class "badge badge-accent mono" ]
+                                        [ text (String.fromInt w ++ " × " ++ String.fromInt h ++ " px") ]
+
+                                else
+                                    text ""
+
+                            Nothing ->
+                                text ""
+                        , span [ style "font-size" "11.5px", style "color" "var(--fg-muted)" ]
+                            [ text (formatBytes buf.sizeBytes) ]
                         ]
-                    , div [ style "display" "flex", style "align-items" "center", style "gap" "8px" ]
-                        [ if String.startsWith ".spec/" buf.path && String.endsWith ".json" buf.path then
-                            button
-                                [ class "btn btn-sm"
-                                , onClick (JumpFromGitToSpec (specNodeIdFromPath buf.path) Nothing)
-                                ]
-                                [ text "Open in Spec" ]
+                    , div [ style "display" "flex", style "align-items" "center", style "gap" "6px", style "flex-wrap" "wrap" ]
+                        (if showingImage then
+                            viewImageToolbarControls buf
 
-                          else
-                            text ""
-                        , if buf.editable then
-                            button
-                                [ class
-                                    ("btn btn-sm"
-                                        ++ (if buf.dirty then
-                                                " btn-primary"
-
-                                            else
-                                                ""
-                                           )
-                                    )
-                                , disabled (not buf.dirty)
-                                , onClick SaveActiveFile
-                                ]
-                                [ text
-                                    (if buf.dirty then
-                                        "Save (Ctrl+S)"
-
-                                     else
-                                        "Saved"
-                                    )
-                                ]
-
-                          else
-                            text ""
-                        ]
+                         else
+                            viewCodeToolbarControls model buf
+                        )
                     ]
                 , case buf.diskConflict of
                     Just _ ->
@@ -329,7 +342,10 @@ viewEditorMain model =
 
                     Nothing ->
                         text ""
-                , if not buf.editable then
+                , if showingImage then
+                    viewImageStage buf
+
+                  else if not buf.editable then
                     div [ class "empty-state" ]
                         [ h3 [] [ text buf.name ]
                         , p [] [ text (Maybe.withDefault "This file cannot be edited as UTF-8 text." buf.uneditableReason) ]
@@ -343,21 +359,232 @@ viewEditorMain model =
                             , property "initialValue" (Encode.string buf.currentContent)
                             , property "language" (Encode.string buf.language)
                             , property "gutterMarkers" (Decoders.encodeGutterMarkers buf.gutter)
+                            , property "diagnostics" (Decoders.encodeDiagnostics diags)
+                            , property "showMinimap" (Encode.bool model.showMinimap)
                             , property "jumpToLine" (Encode.int buf.jumpToLine)
                             , property "readOnly" (Encode.bool False)
                             , on "editor-change" decodeEditorChange
                             , on "editor-cursor" decodeEditorCursor
                             , on "editor-save" (Decode.succeed SaveActiveFile)
+                            , on "editor-goto-def" decodeEditorGoToDef
                             ]
                             []
-                        , viewEditorStatusBar buf
+                        , viewEditorStatusBar buf diags
                         ]
                 ]
         )
 
 
-viewEditorStatusBar : EditorBuffer -> Html Msg
-viewEditorStatusBar buf =
+viewImageToolbarControls : EditorBuffer -> List (Html Msg)
+viewImageToolbarControls buf =
+    let
+        currentZoom =
+            if buf.imageZoom <= 0 then
+                100
+
+            else
+                buf.imageZoom
+    in
+    [ button
+        [ class
+            ("btn btn-sm"
+                ++ (if buf.imageZoom == 0 then
+                        " btn-active"
+
+                    else
+                        ""
+                   )
+            )
+        , onClick (SetImageZoom 0)
+        ]
+        [ text "Fit" ]
+    , button
+        [ class "btn btn-sm"
+        , onClick (SetImageZoom (Basics.max 25 (currentZoom - 25)))
+        ]
+        [ text "−" ]
+    , button
+        [ class
+            ("btn btn-sm mono"
+                ++ (if buf.imageZoom == 100 then
+                        " btn-active"
+
+                    else
+                        ""
+                   )
+            )
+        , onClick (SetImageZoom 100)
+        ]
+        [ text
+            (if buf.imageZoom == 0 then
+                "100%"
+
+             else
+                String.fromInt buf.imageZoom ++ "%"
+            )
+        ]
+    , button
+        [ class "btn btn-sm"
+        , onClick (SetImageZoom (Basics.min 500 (currentZoom + 25)))
+        ]
+        [ text "+" ]
+    , select
+        [ class "select"
+        , style "padding" "3px 7px"
+        , value buf.imageBackdrop
+        , onInput SetImageBackdrop
+        , title "Image backdrop"
+        ]
+        [ option [ value "checker" ] [ text "Bg: Checkerboard" ]
+        , option [ value "dark" ] [ text "Bg: Dark" ]
+        , option [ value "light" ] [ text "Bg: Light" ]
+        ]
+    , if buf.editable then
+        button [ class "btn btn-sm", onClick ToggleSvgSourceView ]
+            [ text "Edit SVG Source" ]
+
+      else
+        text ""
+    ]
+
+
+viewCodeToolbarControls : Model -> EditorBuffer -> List (Html Msg)
+viewCodeToolbarControls model buf =
+    [ if buf.isImage then
+        button [ class "btn btn-sm", onClick ToggleSvgSourceView ]
+            [ text "Preview SVG" ]
+
+      else
+        text ""
+    , if String.startsWith ".spec/" buf.path && String.endsWith ".json" buf.path then
+        button
+            [ class "btn btn-sm"
+            , onClick (JumpFromGitToSpec (specNodeIdFromPath buf.path) Nothing)
+            ]
+            [ text "Open in Spec" ]
+
+      else
+        text ""
+    , if buf.editable then
+        button
+            [ class
+                ("btn btn-sm"
+                    ++ (if model.showMinimap then
+                            " btn-active"
+
+                        else
+                            ""
+                       )
+                )
+            , onClick ToggleEditorMinimap
+            , title "Toggle right-hand file minimap"
+            ]
+            [ text "Minimap" ]
+
+      else
+        text ""
+    , if buf.editable then
+        button
+            [ class "btn btn-sm"
+            , onClick FormatActiveFile
+            , title "Format document with active VS Code extension (Shift+Alt+F)"
+            ]
+            [ text "Format" ]
+
+      else
+        text ""
+    , if buf.editable then
+        button
+            [ class
+                ("btn btn-sm"
+                    ++ (if buf.dirty then
+                            " btn-primary"
+
+                        else
+                            ""
+                       )
+                )
+            , disabled (not buf.dirty)
+            , onClick SaveActiveFile
+            ]
+            [ text
+                (if buf.dirty then
+                    "Save (Ctrl+S)"
+
+                 else
+                    "Saved"
+                )
+            ]
+
+      else
+        text ""
+    ]
+
+
+viewImageStage : EditorBuffer -> Html Msg
+viewImageStage buf =
+    let
+        dataUrl =
+            Maybe.withDefault "" buf.imageDataUrl
+
+        stageBgClass =
+            case buf.imageBackdrop of
+                "dark" ->
+                    "image-stage bg-dark"
+
+                "light" ->
+                    "image-stage bg-light"
+
+                _ ->
+                    "image-stage bg-checker"
+
+        zoomAttrs =
+            if buf.imageZoom <= 0 then
+                [ class "image-preview-el fit" ]
+
+            else
+                case buf.imageDimensions of
+                    Just ( natW, _ ) ->
+                        let
+                            scaledW =
+                                Basics.max 16 ((natW * buf.imageZoom) // 100)
+                        in
+                        [ class "image-preview-el"
+                        , style "width" (String.fromInt scaledW ++ "px")
+                        , style "height" "auto"
+                        ]
+
+                    Nothing ->
+                        [ class "image-preview-el"
+                        , style "transform" ("scale(" ++ String.fromFloat (toFloat buf.imageZoom / 100.0) ++ ")")
+                        , style "transform-origin" "center center"
+                        ]
+    in
+    div [ class "image-viewer-shell" ]
+        [ div [ class stageBgClass ]
+            [ img
+                ([ src dataUrl
+                 , alt buf.name
+                 , on "load" decodeImageDimensions
+                 ]
+                    ++ zoomAttrs
+                )
+                []
+            ]
+        ]
+
+
+decodeImageDimensions : Decode.Decoder Msg
+decodeImageDimensions =
+    Decode.field "target"
+        (Decode.map2 ImageLoadedDimensions
+            (Decode.field "naturalWidth" Decode.int)
+            (Decode.field "naturalHeight" Decode.int)
+        )
+
+
+viewEditorStatusBar : EditorBuffer -> List EditorDiagnostic -> Html Msg
+viewEditorStatusBar buf diags =
     let
         addedCount =
             List.length (List.filter (\g -> g.kind == "added") buf.gutter)
@@ -386,6 +613,12 @@ viewEditorStatusBar buf =
                             ++ String.fromInt delCount
                         )
                     ]
+            , if List.isEmpty diags then
+                text ""
+
+              else
+                span [ class "mono", style "color" "var(--attention)" ]
+                    [ text ("Diagnostics: " ++ String.fromInt (List.length diags)) ]
             ]
         , div [ style "display" "flex", style "gap" "12px" ]
             [ span [] [ text "UTF-8" ]
@@ -410,6 +643,15 @@ decodeEditorCursor =
         (Decode.map2 (\l c -> EditorCursorMoved { line = l, col = c })
             (Decode.field "line" Decode.int)
             (Decode.field "col" Decode.int)
+        )
+
+
+decodeEditorGoToDef : Decode.Decoder Msg
+decodeEditorGoToDef =
+    Decode.field "detail"
+        (Decode.map2 (\p l -> EditorGoToDefinition { path = p, line = l })
+            (Decode.field "path" Decode.string)
+            (Decode.field "line" Decode.int)
         )
 
 

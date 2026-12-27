@@ -3,7 +3,7 @@ module View.GitView exposing (viewGitSurface)
 -- Live Git update visualization: branch & comparison bar, folder/file change
 -- volume bars, recent commit timeline, unified & side-by-side word-level diffs,
 -- and semantic `.spec` diff cards.
--- Spec: GIT-1, GIT-2, GIT-3, GIT-4, GIT-5, GIT-6, GIT-7, GIT-8
+-- Spec: APP-5, GIT-1, GIT-2, GIT-3, GIT-4, GIT-5, GIT-6, GIT-7, GIT-8
 
 import Array
 import Html exposing (..)
@@ -33,6 +33,7 @@ viewGitSurface model =
                     [ viewGitSummaryBar model git
                     , div [ class "split-pane", style "flex" "1" ]
                         [ viewGitSidebar model git
+                        , node "atlas-pane-resizer" [ attribute "axis" "x" ] []
                         , viewGitDetailPane model git
                         ]
                     ]

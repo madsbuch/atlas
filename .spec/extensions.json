@@ -1,0 +1,63 @@
+{
+  "$schema": "../schema/spec.schema.json",
+  "title": "VS Code extensions",
+  "summary": "Install, configure and run VS Code extensions from Open VSX, local `.vsix` archives, or existing VS Code installs inside an Extension Host.",
+  "order": 3.7,
+  "description": "Atlas supports VS Code extensions end-to-end: searching and installing `.vsix` packages from the Open VSX Registry (or importing from local `~/.vscode/extensions`), applying declarative contributions (color themes, snippets, language associations and configuration schemas), and executing extension `activate(context)` entrypoints in a supervised Bun/Node VS Code Extension Host wired into the CodeMirror editor, Command Palette, status bar, output logs and webviews.",
+  "stories": [
+    {
+      "id": "US-EXT-1",
+      "as": "a developer migrating workflows from VS Code",
+      "want": "to search Open VSX, install `.vsix` packages or import my existing `~/.vscode/extensions`, and toggle or configure each extension",
+      "soThat": "I can bring my themes, snippets, language tools and commands directly into Atlas",
+      "requirements": [
+        "#EXT-1",
+        "#EXT-2"
+      ]
+    },
+    {
+      "id": "US-EXT-2",
+      "as": "a developer coding with executable VS Code extensions",
+      "want": "extensions to activate in a `vscode` API host providing completions, inline diagnostics, hover tooltips, go-to-definition, formatting, commands, status-bar items and webviews",
+      "soThat": "I can genuinely use runtime VS Code extensions while editing files in Atlas",
+      "requirements": [
+        "#EXT-3",
+        "#EXT-4",
+        "#EXT-5"
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "EXT-1",
+      "text": "The `Extensions` surface searches the Open VSX Registry, installs `.vsix` archives from Open VSX or a local `.vsix` path into Atlas's isolated `extensions/` directory, imports extensions from local VS Code directories (`~/.vscode/extensions`, `~/.vscode-oss/extensions`, `~/.cursor/extensions`), and lets the user enable, disable or uninstall each extension."
+    },
+    {
+      "id": "EXT-2",
+      "text": "Declarative `contributes` entries from enabled extensions are applied live: color themes (`contributes.themes`) map to Atlas UI and syntax tokens, snippets (`contributes.snippets`) populate editor autocomplete, language associations (`contributes.languages`) extend file language detection, and configuration properties (`contributes.configuration`) render as editable settings persisted in `extension_settings.json`.",
+      "related": [
+        "#APP-4",
+        "#FIL-4"
+      ]
+    },
+    {
+      "id": "EXT-3",
+      "text": "Enabled extensions with a `main` or `browser` JS entrypoint run inside a supervised Bun/Node Extension Host subprocess exposing the `vscode` runtime module (`commands`, `languages`, `workspace`, `window`, `env`, `Uri`, `Position`, `Range`, `Selection`, `Location`, `TextEdit`, `WorkspaceEdit`, `DiagnosticCollection`, `EventEmitter`, `StatusBarItem`, `OutputChannel` and `WebviewPanel`)."
+    },
+    {
+      "id": "EXT-4",
+      "text": "Opening, editing and saving files synchronizes text documents with the Extension Host and wires extension language providers into `<atlas-editor>`: inline diagnostics (`@codemirror/lint`), completions and snippets (`@codemirror/autocomplete`), hover tooltips, go-to-definition (`F12` or `Ctrl+Click` / `Cmd+Click`), and document formatting (`Shift+Alt+F` or the editor `Format` action).",
+      "related": [
+        "#FIL-4",
+        "#FIL-11"
+      ]
+    },
+    {
+      "id": "EXT-5",
+      "text": "Contributed and runtime-registered extension commands appear in the Command Palette (`Ctrl+Shift+P` or `Cmd+Shift+P`) and execute via the Extension Host, while extension status-bar items, output channel logs, notifications and webview panels render inside the Atlas window.",
+      "related": [
+        "#APP-3"
+      ]
+    }
+  ]
+}

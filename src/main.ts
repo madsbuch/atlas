@@ -1,16 +1,26 @@
-// Frontend entrypoint mounting Elm, registering `<atlas-editor>` and
-// `<atlas-terminal>`, forwarding Elm port requests to Tauri commands, and
-// streaming filesystem watcher and PTY events.
-// Spec: APP-1, APP-3, APP-4, GIT-1, AGT-2, TRM-1, ENG-1, ENG-2, DEV-4
+// Frontend entrypoint mounting Elm, registering `<atlas-editor>`, `<atlas-terminal>`,
+// and `<atlas-pane-resizer>`, forwarding Elm port requests to Tauri commands,
+// applying VS Code color themes, and streaming filesystem, PTY, and Extension Host events.
+// Spec: APP-1, APP-3, APP-4, APP-5, GIT-1, AGT-2, EXT-2, EXT-4, EXT-5, TRM-1, ENG-1, ENG-2, DEV-4
 
 import "./styles/theme.css";
 import "./styles/app.css";
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { handleDemoCommand, onDemoPtyEvents } from "./demo";
-import { registerAtlasEditor } from "./editor";
+import { handleDemoCommand, onDemoExtEvents, onDemoPtyEvents } from "./demo";
+import {
+  applyExternalEditsToOpenEditor,
+  configureEditorExtensionBridge,
+  type EditorRangeEdit,
+  type EditorSnippetEntry,
+  formatOpenEditor,
+  notifyEditorThemesChanged,
+  registerAtlasEditor,
+  setContributedSnippets,
+} from "./editor";
 import { Elm } from "./elm/Main.elm";
+import { registerAtlasResizers } from "./resizer";
 import {
   clearPooledTerminal,
   configureTerminalTransport,
@@ -32,17 +42,72 @@ interface InboundEnvelope {
   error: string | null;
 }
 
+interface ExtensionThemeRecord {
+  id: string;
+  isDark: boolean;
+  tokens: Record<string, string>;
+}
+
+const EXTENSION_THEME_VARS = [
+  "bg",
+  "bg-subtle",
+  "bg-inset",
+  "bg-overlay",
+  "fg",
+  "fg-muted",
+  "border",
+  "border-muted",
+  "accent",
+  "accent-emphasis",
+  "btn-primary-bg",
+  "btn-primary-fg",
+  "selection-bg",
+  "syntax-keyword",
+  "syntax-string",
+  "syntax-number",
+  "syntax-comment",
+  "syntax-type",
+  "syntax-function",
+  "syntax-property",
+];
+
+registerAtlasResizers();
 registerAtlasEditor();
 registerAtlasTerminal();
 
 let activeThemeChoice = "system";
+const contributedThemes = new Map<string, ExtensionThemeRecord>();
 const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
 
+function clearExtensionThemeOverrides(): void {
+  const rootStyle = document.documentElement.style;
+  for (const name of EXTENSION_THEME_VARS) {
+    rootStyle.removeProperty(`--${name}`);
+  }
+}
+
+// Spec: APP-4, EXT-2
 function applyThemeChoice(choice: string): void {
   activeThemeChoice = choice;
+  clearExtensionThemeOverrides();
+
+  const extTheme = contributedThemes.get(choice);
+  if (extTheme) {
+    document.documentElement.setAttribute("data-theme", extTheme.isDark ? "dark" : "light");
+    const rootStyle = document.documentElement.style;
+    for (const [key, val] of Object.entries(extTheme.tokens)) {
+      if (typeof val === "string" && val !== "") {
+        rootStyle.setProperty(`--${key}`, val);
+      }
+    }
+    notifyEditorThemesChanged();
+    return;
+  }
+
   const resolved =
     choice === "dark" || (choice === "system" && darkQuery.matches) ? "dark" : "light";
   document.documentElement.setAttribute("data-theme", resolved);
+  notifyEditorThemesChanged();
 }
 
 applyThemeChoice("system");
@@ -80,6 +145,43 @@ configureTerminalTransport({
   },
 });
 
+// Spec: EXT-4
+configureEditorExtensionBridge({
+  syncDocument: (path, language, content, saved) => {
+    void callBackend("ext_sync_document", { path, language, content, saved });
+  },
+  complete: async (path, line, col) => {
+    const res = (await callBackend("ext_complete", { path, line, col })) as {
+      items?: {
+        label: string;
+        detail: string;
+        documentation: string;
+        insertText: string;
+        isSnippet: boolean;
+      }[];
+    } | null;
+    return Array.isArray(res?.items) ? res.items : [];
+  },
+  hover: async (path, line, col) => {
+    const res = (await callBackend("ext_hover", { path, line, col })) as {
+      contents?: string[];
+    } | null;
+    return Array.isArray(res?.contents) ? res.contents : [];
+  },
+  definition: async (path, line, col) => {
+    const res = (await callBackend("ext_definition", { path, line, col })) as {
+      location?: { path: string; line: number; col: number } | null;
+    } | null;
+    return res?.location ?? null;
+  },
+  formatDocument: async (path) => {
+    const res = (await callBackend("ext_format_document", { path })) as {
+      edits?: EditorRangeEdit[];
+    } | null;
+    return Array.isArray(res?.edits) ? res.edits : [];
+  },
+});
+
 const mountNode = document.getElementById("app");
 if (!mountNode) {
   throw new Error("Missing #app mount container");
@@ -97,6 +199,42 @@ function sendToElm(envelope: InboundEnvelope): void {
   app.ports.fromBackend.send(envelope);
 }
 
+function handleIncomingExtEvent(payload: { event: string; data: unknown }): void {
+  if (payload.event === "applyEdit" && typeof payload.data === "object" && payload.data !== null) {
+    const editObj = payload.data as { path?: string; edits?: EditorRangeEdit[] };
+    if (typeof editObj.path === "string" && Array.isArray(editObj.edits)) {
+      applyExternalEditsToOpenEditor(editObj.path, editObj.edits);
+    }
+  }
+  sendToElm({
+    tag: "extEvent",
+    ok: true,
+    data: payload,
+    error: null,
+  });
+}
+
+function ingestExtensionsSnapshot(data: unknown): void {
+  if (typeof data !== "object" || data === null) return;
+  const snap = data as {
+    themes?: ExtensionThemeRecord[];
+    snippets?: EditorSnippetEntry[];
+  };
+  contributedThemes.clear();
+  if (Array.isArray(snap.themes)) {
+    for (const t of snap.themes) {
+      if (t && typeof t.id === "string") {
+        contributedThemes.set(t.id, t);
+      }
+    }
+  }
+  if (Array.isArray(snap.snippets)) {
+    setContributedSnippets(snap.snippets);
+  }
+  // Re-apply active theme in case an extension theme was loaded or toggled.
+  applyThemeChoice(activeThemeChoice);
+}
+
 if (!isTauriRuntime) {
   onDemoPtyEvents(
     (sessionId, text) => {
@@ -111,6 +249,9 @@ if (!isTauriRuntime) {
       });
     },
   );
+  onDemoExtEvents((payload) => {
+    handleIncomingExtEvent(payload);
+  });
 }
 
 app.ports.toBackend.subscribe(async (msg: OutboundPortMessage) => {
@@ -125,6 +266,28 @@ app.ports.toBackend.subscribe(async (msg: OutboundPortMessage) => {
   if (cmd === "clear_terminal_dom") {
     const sid = typeof payload.sessionId === "string" ? payload.sessionId : "";
     if (sid !== "") clearPooledTerminal(sid);
+    return;
+  }
+
+  if (cmd === "format_active_editor") {
+    const path = typeof payload.path === "string" ? payload.path : "";
+    if (path !== "") {
+      const formatted = await formatOpenEditor(path);
+      if (!formatted) {
+        sendToElm({
+          tag: "extEvent",
+          ok: true,
+          data: {
+            event: "message",
+            data: {
+              level: "info",
+              message: "No active VS Code formatter extension registered edits for this file.",
+            },
+          },
+          error: null,
+        });
+      }
+    }
     return;
   }
 
@@ -152,6 +315,16 @@ app.ports.toBackend.subscribe(async (msg: OutboundPortMessage) => {
     discard_rework: "specLoaded",
     review_rework: "reworkReviewed",
     apply_rework_to_disk: "reworkApplied",
+    list_extensions: "extensionsLoaded",
+    search_marketplace: "marketplaceResults",
+    install_marketplace_extension: "extensionsLoaded",
+    install_vsix_path: "extensionsLoaded",
+    import_vscode_extensions: "extensionsLoaded",
+    install_starter_pack: "extensionsLoaded",
+    toggle_extension: "extensionsLoaded",
+    remove_extension: "extensionsLoaded",
+    update_extension_setting: "extensionsLoaded",
+    ext_execute_command: "extCommandExecuted",
     list_agent_clis: "agentClis",
     list_pty_sessions: "ptySessions",
     spawn_agent_session: "agentSpawned",
@@ -165,6 +338,9 @@ app.ports.toBackend.subscribe(async (msg: OutboundPortMessage) => {
 
   try {
     const data = await callBackend(cmd, payload);
+    if (responseTag === "extensionsLoaded") {
+      ingestExtensionsSnapshot(data);
+    }
     if (cmd === "get_bootstrap" || cmd === "open_workspace") {
       const themeField =
         typeof data === "object" && data !== null && "theme" in data
@@ -176,6 +352,14 @@ app.ports.toBackend.subscribe(async (msg: OutboundPortMessage) => {
     }
     if (cmd === "set_theme" && typeof data === "string") {
       applyThemeChoice(data);
+    }
+    if (cmd === "write_file" && typeof payload.path === "string" && typeof payload.content === "string") {
+      void callBackend("ext_sync_document", {
+        path: payload.path,
+        language: "plain",
+        content: payload.content,
+        saved: true,
+      });
     }
     sendToElm({ tag: responseTag, ok: true, data, error: null });
   } catch (err) {
@@ -210,12 +394,21 @@ if (isTauriRuntime) {
       error: null,
     });
   });
+
+  void listen<{ event: string; data: unknown }>("atlas://ext-event", (event) => {
+    handleIncomingExtEvent(event.payload);
+  });
 }
 
 // Global keyboard shortcuts forwarded cleanly to Elm.
-// Spec: APP-3, TRM-1
+// Spec: APP-3, TRM-1, EXT-5
 window.addEventListener("keydown", (event) => {
   const mod = event.metaKey || event.ctrlKey;
+  if (mod && !event.altKey && event.shiftKey && event.key.toLowerCase() === "p") {
+    event.preventDefault();
+    sendToElm({ tag: "shortcut", ok: true, data: "commandPalette", error: null });
+    return;
+  }
   if (mod && !event.altKey && !event.shiftKey) {
     const key = event.key.toLowerCase();
     if (key === "1") {
@@ -230,6 +423,9 @@ window.addEventListener("keydown", (event) => {
     } else if (key === "4") {
       event.preventDefault();
       sendToElm({ tag: "shortcut", ok: true, data: "surface:agents", error: null });
+    } else if (key === "5") {
+      event.preventDefault();
+      sendToElm({ tag: "shortcut", ok: true, data: "surface:extensions", error: null });
     } else if (event.key === "`" || event.code === "Backquote") {
       event.preventDefault();
       sendToElm({ tag: "shortcut", ok: true, data: "toggleTerminal", error: null });

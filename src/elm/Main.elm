@@ -1,9 +1,9 @@
 module Main exposing (main)
 
 -- Atlas Elm root application: workspace shell, primary navigation rail,
--- keyboard shortcuts, live watcher updates, CLI agent sessions, built-in
--- terminal dock, and surface coordination.
--- Spec: APP-1, APP-2, APP-3, APP-4, FIL-7, FIL-8, GIT-1, SRW-2, SRW-3, AGT-1, AGT-3, AGT-4, AGT-5, AGT-6, TRM-1, TRM-2, TRM-3, ENG-1, ENG-2, DEV-4
+-- keyboard shortcuts, live watcher updates, CLI agent sessions, VS Code
+-- extensions & Command Palette, built-in terminal dock, and surface coordination.
+-- Spec: APP-1, APP-2, APP-3, APP-4, APP-5, FIL-7, FIL-8, FIL-10, FIL-11, GIT-1, SRW-2, SRW-3, AGT-1, AGT-3, AGT-4, AGT-5, AGT-6, EXT-1, EXT-2, EXT-3, EXT-4, EXT-5, TRM-1, TRM-2, TRM-3, ENG-1, ENG-2, DEV-4
 
 import Browser
 import Decoders
@@ -17,6 +17,7 @@ import Ports
 import Set
 import Types exposing (..)
 import View.AgentsView as AgentsView
+import View.ExtensionsView as ExtensionsView
 import View.FilesView as FilesView
 import View.GitView as GitView
 import View.SpecView as SpecView
@@ -55,6 +56,7 @@ init flags =
       , newFileOpen = False
       , newFilePathInput = ""
       , activeBuffer = Nothing
+      , showMinimap = True
       , pendingCheckOnDiskChange = False
       , pendingJumpLine = 0
       , gitOverview = Nothing
@@ -95,10 +97,26 @@ init flags =
       , agentQuickPrompt = ""
       , terminalDockOpen = False
       , activeTerminalId = Nothing
+      , extensionsSnapshot = Nothing
+      , extensionsTab = InstalledExtensionsTab
+      , selectedExtensionId = Nothing
+      , marketplaceQuery = ""
+      , marketplaceResults = []
+      , marketplaceLoading = False
+      , vsixInstallOpen = False
+      , vsixPathInput = ""
+      , extDiagnostics = Dict.empty
+      , extStatusBar = []
+      , extOutputLines = []
+      , extOutputOpen = False
+      , extWebview = Nothing
+      , commandPaletteOpen = False
+      , commandPaletteQuery = ""
       }
     , Cmd.batch
         [ Ports.sendCmd "get_bootstrap" []
         , Ports.sendCmd "list_agent_clis" []
+        , cmdListExtensions Nothing
         ]
     )
 
@@ -362,6 +380,59 @@ update msg model =
                     )
 
                 _ ->
+                    ( model, Cmd.none )
+
+        ToggleEditorMinimap ->
+            ( { model | showMinimap = not model.showMinimap }, Cmd.none )
+
+        FormatActiveFile ->
+            case model.activeBuffer of
+                Just buf ->
+                    if buf.editable then
+                        ( model
+                        , Ports.sendCmd "format_active_editor"
+                            [ ( "path", Encode.string buf.path ) ]
+                        )
+
+                    else
+                        ( model, Cmd.none )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        EditorGoToDefinition loc ->
+            openFileCmd { model | surface = FilesSurface } loc.path loc.line
+
+        SetImageZoom zoom ->
+            case model.activeBuffer of
+                Just buf ->
+                    ( { model | activeBuffer = Just { buf | imageZoom = zoom } }, Cmd.none )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        SetImageBackdrop bg ->
+            case model.activeBuffer of
+                Just buf ->
+                    ( { model | activeBuffer = Just { buf | imageBackdrop = bg } }, Cmd.none )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        ImageLoadedDimensions w h ->
+            case model.activeBuffer of
+                Just buf ->
+                    ( { model | activeBuffer = Just { buf | imageDimensions = Just ( w, h ) } }, Cmd.none )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        ToggleSvgSourceView ->
+            case model.activeBuffer of
+                Just buf ->
+                    ( { model | activeBuffer = Just { buf | viewSvgSource = not buf.viewSvgSource } }, Cmd.none )
+
+                Nothing ->
                     ( model, Cmd.none )
 
         SetGitMode mode target ->
@@ -1057,6 +1128,174 @@ update msg model =
             , Cmd.none
             )
 
+        SetExtensionsTab tab ->
+            let
+                searchCmd =
+                    if tab == MarketplaceExtensionsTab && List.isEmpty model.marketplaceResults then
+                        Ports.sendCmd "search_marketplace" [ ( "query", Encode.string model.marketplaceQuery ) ]
+
+                    else
+                        Cmd.none
+            in
+            ( { model
+                | extensionsTab = tab
+                , marketplaceLoading = tab == MarketplaceExtensionsTab && List.isEmpty model.marketplaceResults
+              }
+            , searchCmd
+            )
+
+        SelectExtension extId ->
+            ( { model | selectedExtensionId = Just extId, extensionsTab = InstalledExtensionsTab }, Cmd.none )
+
+        UpdateMarketplaceQuery q ->
+            ( { model | marketplaceQuery = q }, Cmd.none )
+
+        SubmitMarketplaceSearch ->
+            ( { model | marketplaceLoading = True, extensionsTab = MarketplaceExtensionsTab }
+            , Ports.sendCmd "search_marketplace" [ ( "query", Encode.string model.marketplaceQuery ) ]
+            )
+
+        InstallMarketplaceExt item ->
+            ( { model | toast = Just ("Installing " ++ item.displayName ++ "…") }
+            , Ports.sendCmd "install_marketplace_extension"
+                [ ( "namespace", Encode.string item.namespace )
+                , ( "name", Encode.string item.name )
+                , ( "downloadUrl"
+                  , case item.downloadUrl of
+                        Just u ->
+                            Encode.string u
+
+                        Nothing ->
+                            Encode.null
+                  )
+                , ( "workspace", encodeWorkspaceOpt model.workspace )
+                ]
+            )
+
+        InstallStarterExtensionPack ->
+            ( { model
+                | toast = Just "Installing Tokyo Night & Spec Companion…"
+                , extensionsTab = InstalledExtensionsTab
+              }
+            , Ports.sendCmd "install_starter_pack"
+                [ ( "workspace", encodeWorkspaceOpt model.workspace ) ]
+            )
+
+        ImportLocalVsCodeExts ->
+            ( { model
+                | toast = Just "Scanning ~/.vscode/extensions…"
+                , extensionsTab = InstalledExtensionsTab
+              }
+            , Ports.sendCmd "import_vscode_extensions"
+                [ ( "workspace", encodeWorkspaceOpt model.workspace ) ]
+            )
+
+        ToggleVsixPathForm open ->
+            ( { model | vsixInstallOpen = open }, Cmd.none )
+
+        UpdateVsixPathInput val ->
+            ( { model | vsixPathInput = val }, Cmd.none )
+
+        SubmitInstallVsixPath ->
+            let
+                p =
+                    String.trim model.vsixPathInput
+            in
+            if p == "" then
+                ( model, Cmd.none )
+
+            else
+                ( { model
+                    | vsixInstallOpen = False
+                    , vsixPathInput = ""
+                    , toast = Just ("Installing " ++ p ++ "…")
+                  }
+                , Ports.sendCmd "install_vsix_path"
+                    [ ( "path", Encode.string p )
+                    , ( "workspace", encodeWorkspaceOpt model.workspace )
+                    ]
+                )
+
+        ToggleExtensionEnabled extId enabled ->
+            ( model
+            , Ports.sendCmd "toggle_extension"
+                [ ( "extensionId", Encode.string extId )
+                , ( "enabled", Encode.bool enabled )
+                , ( "workspace", encodeWorkspaceOpt model.workspace )
+                ]
+            )
+
+        UninstallExtension extId ->
+            ( { model
+                | selectedExtensionId =
+                    if model.selectedExtensionId == Just extId then
+                        Nothing
+
+                    else
+                        model.selectedExtensionId
+              }
+            , Ports.sendCmd "remove_extension"
+                [ ( "extensionId", Encode.string extId )
+                , ( "workspace", encodeWorkspaceOpt model.workspace )
+                ]
+            )
+
+        UpdateExtSettingBool key val ->
+            ( model
+            , Ports.sendCmd "update_extension_setting"
+                [ ( "key", Encode.string key )
+                , ( "value", Encode.bool val )
+                , ( "workspace", encodeWorkspaceOpt model.workspace )
+                ]
+            )
+
+        UpdateExtSettingString key val ->
+            ( model
+            , Ports.sendCmd "update_extension_setting"
+                [ ( "key", Encode.string key )
+                , ( "value", Encode.string val )
+                , ( "workspace", encodeWorkspaceOpt model.workspace )
+                ]
+            )
+
+        ExecuteExtCommand cmdId ->
+            ( { model | commandPaletteOpen = False }
+            , Ports.sendCmd "ext_execute_command"
+                [ ( "command", Encode.string cmdId )
+                , ( "args", Encode.list identity [] )
+                ]
+            )
+
+        ToggleExtOutput open ->
+            ( { model | extOutputOpen = open }, Cmd.none )
+
+        CloseExtWebview ->
+            ( { model | extWebview = Nothing }, Cmd.none )
+
+        ToggleCommandPalette open ->
+            ( { model
+                | commandPaletteOpen = open
+                , commandPaletteQuery =
+                    if open then
+                        ""
+
+                    else
+                        model.commandPaletteQuery
+              }
+            , Cmd.none
+            )
+
+        UpdateCommandPaletteQuery q ->
+            ( { model | commandPaletteQuery = q }, Cmd.none )
+
+        SubmitCommandPalette ->
+            case List.head (matchingPaletteCommands model) of
+                Just top ->
+                    update top.msg { model | commandPaletteOpen = False }
+
+                Nothing ->
+                    ( model, Cmd.none )
+
 
 findActiveRunningAgent : Model -> Maybe PtySession
 findActiveRunningAgent model =
@@ -1165,6 +1404,7 @@ handleInbound rawVal model =
                                                         , diskConflict = Nothing
                                                         , gutter = saved.gutter
                                                         , sizeBytes = saved.sizeBytes
+                                                        , imageDataUrl = saved.imageDataUrl
                                                     }
 
                                                 else
@@ -1437,6 +1677,46 @@ handleInbound rawVal model =
                     "promptSentToAgent" ->
                         ( { model | toast = Just "Sent prompt into agent PTY" }, Cmd.none )
 
+                    "extensionsLoaded" ->
+                        case Decode.decodeValue Decoders.extensionsSnapshotDecoder env.data of
+                            Ok snap ->
+                                let
+                                    nextSel =
+                                        case model.selectedExtensionId of
+                                            Just cur ->
+                                                if List.any (\e -> e.id == cur) snap.extensions then
+                                                    Just cur
+
+                                                else
+                                                    List.head snap.extensions |> Maybe.map .id
+
+                                            Nothing ->
+                                                List.head snap.extensions |> Maybe.map .id
+                                in
+                                ( { model
+                                    | extensionsSnapshot = Just snap
+                                    , selectedExtensionId = nextSel
+                                  }
+                                , Cmd.none
+                                )
+
+                            Err err ->
+                                ( { model | errorBanner = Just (Decode.errorToString err) }, Cmd.none )
+
+                    "marketplaceResults" ->
+                        case Decode.decodeValue Decoders.marketplaceListDecoder env.data of
+                            Ok list ->
+                                ( { model | marketplaceResults = list, marketplaceLoading = False }, Cmd.none )
+
+                            Err err ->
+                                ( { model | marketplaceLoading = False, errorBanner = Just (Decode.errorToString err) }, Cmd.none )
+
+                    "extCommandExecuted" ->
+                        ( model, Cmd.none )
+
+                    "extEvent" ->
+                        handleExtHostEvent env.data model
+
                     "repoUpdated" ->
                         let
                             changedPaths =
@@ -1504,6 +1784,12 @@ handleShortcut action model =
         "surface:agents" ->
             ( { model | surface = AgentsSurface }, Cmd.none )
 
+        "surface:extensions" ->
+            ( { model | surface = ExtensionsSurface }, Cmd.none )
+
+        "commandPalette" ->
+            ( { model | commandPaletteOpen = not model.commandPaletteOpen, commandPaletteQuery = "" }, Cmd.none )
+
         "toggleTerminal" ->
             update ToggleTerminalDock model
 
@@ -1517,7 +1803,13 @@ handleShortcut action model =
             update RefreshWorkspace model
 
         "escape" ->
-            if model.quickJumpOpen then
+            if model.commandPaletteOpen then
+                ( { model | commandPaletteOpen = False }, Cmd.none )
+
+            else if model.extWebview /= Nothing then
+                ( { model | extWebview = Nothing }, Cmd.none )
+
+            else if model.quickJumpOpen then
                 ( { model | quickJumpOpen = False }, Cmd.none )
 
             else if model.workspaceModalOpen then
@@ -1616,6 +1908,13 @@ toNewBufferWithRev opened jumpLine rev =
     , sizeBytes = opened.sizeBytes
     , editable = opened.editable
     , uneditableReason = opened.uneditableReason
+    , isImage = opened.isImage
+    , imageMime = opened.imageMime
+    , imageDataUrl = opened.imageDataUrl
+    , viewSvgSource = False
+    , imageZoom = 0
+    , imageBackdrop = "checker"
+    , imageDimensions = Nothing
     , savedContent = opened.content
     , currentContent = opened.content
     , dirty = False
@@ -2152,6 +2451,7 @@ refreshAllForWorkspace model =
                 , cmdGitOverview ws.path model.gitMode model.gitTarget
                 , cmdLoadSpec ws.path model.specSource
                 , cmdListPtySessions ws.path
+                , cmdListExtensions (Just ws.path)
                 ]
 
 
@@ -2218,6 +2518,97 @@ cmdListPtySessions ws =
         [ ( "workspace", Encode.string ws ) ]
 
 
+cmdListExtensions : Maybe String -> Cmd Msg
+cmdListExtensions wsOpt =
+    Ports.sendCmd "list_extensions"
+        [ ( "workspace"
+          , case wsOpt of
+                Just p ->
+                    Encode.string p
+
+                Nothing ->
+                    Encode.null
+          )
+        ]
+
+
+encodeWorkspaceOpt : Maybe WorkspaceSummary -> Encode.Value
+encodeWorkspaceOpt wsOpt =
+    case wsOpt of
+        Just ws ->
+            Encode.string ws.path
+
+        Nothing ->
+            Encode.null
+
+
+handleExtHostEvent : Decode.Value -> Model -> ( Model, Cmd Msg )
+handleExtHostEvent raw model =
+    case Decode.decodeValue Decoders.extEventNameDecoder raw of
+        Err _ ->
+            ( model, Cmd.none )
+
+        Ok ( evName, evData ) ->
+            case evName of
+                "diagnostics" ->
+                    case Decode.decodeValue Decoders.extDiagnosticsEventDecoder evData of
+                        Ok ( path, diags ) ->
+                            ( { model | extDiagnostics = Dict.insert path diags model.extDiagnostics }
+                            , Cmd.none
+                            )
+
+                        Err _ ->
+                            ( model, Cmd.none )
+
+                "statusBar" ->
+                    case Decode.decodeValue Decoders.extStatusBarEventDecoder evData of
+                        Ok items ->
+                            ( { model | extStatusBar = items }, Cmd.none )
+
+                        Err _ ->
+                            ( model, Cmd.none )
+
+                "output" ->
+                    case Decode.decodeValue Decoders.extOutputEventDecoder evData of
+                        Ok line ->
+                            let
+                                nextLines =
+                                    List.drop (Basics.max 0 (List.length model.extOutputLines - 199)) model.extOutputLines
+                                        ++ [ line ]
+                            in
+                            ( { model | extOutputLines = nextLines }, Cmd.none )
+
+                        Err _ ->
+                            ( model, Cmd.none )
+
+                "message" ->
+                    case Decode.decodeValue Decoders.extMessageEventDecoder evData of
+                        Ok msgText ->
+                            ( { model | toast = Just msgText }, Cmd.none )
+
+                        Err _ ->
+                            ( model, Cmd.none )
+
+                "webview" ->
+                    case Decode.decodeValue Decoders.extWebviewEventDecoder evData of
+                        Ok panel ->
+                            ( { model | extWebview = Just panel }, Cmd.none )
+
+                        Err _ ->
+                            ( model, Cmd.none )
+
+                "createTerminal" ->
+                    case model.workspace of
+                        Just ws ->
+                            ( { model | terminalDockOpen = True }, cmdSpawnShell ws.path )
+
+                        Nothing ->
+                            ( model, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
+
+
 cmdBrowseDirectories : Maybe String -> Cmd Msg
 cmdBrowseDirectories pathOpt =
     Ports.sendCmd "browse_directories"
@@ -2265,6 +2656,11 @@ view model =
             model.ptySessions
                 |> List.filter (\s -> s.kind == "terminal")
                 |> List.length
+
+        enabledExtensionsCount =
+            model.extensionsSnapshot
+                |> Maybe.map (\s -> List.length (List.filter .enabled s.extensions))
+                |> Maybe.withDefault 0
     in
     div [ class "atlas-shell" ]
         [ header [ class "topbar" ]
@@ -2305,6 +2701,8 @@ view model =
                                 "Live watch"
                         )
                     ]
+                , button [ class "btn btn-sm", onClick (ToggleCommandPalette True), title "Command Palette (Ctrl+Shift+P / Cmd+Shift+P)" ]
+                    [ text "Commands" ]
                 , button [ class "btn btn-sm", onClick (ToggleQuickJump True), title "Quick jump to file (Ctrl+P / Cmd+P)" ]
                     [ text "Jump (Ctrl+P)" ]
                 , button
@@ -2337,12 +2735,18 @@ view model =
                     , style "padding" "3px 7px"
                     , value model.theme
                     , onInput SetTheme
-                    , title "Theme"
+                    , title "Theme (System, Light, Dark, or VS Code Extension Themes)"
                     ]
-                    [ option [ value "system" ] [ text "Theme: System" ]
-                    , option [ value "light" ] [ text "Theme: Light" ]
-                    , option [ value "dark" ] [ text "Theme: Dark" ]
-                    ]
+                    ([ option [ value "system" ] [ text "Theme: System" ]
+                     , option [ value "light" ] [ text "Theme: Light" ]
+                     , option [ value "dark" ] [ text "Theme: Dark" ]
+                     ]
+                        ++ (model.extensionsSnapshot
+                                |> Maybe.map .themes
+                                |> Maybe.withDefault []
+                                |> List.map (\t -> option [ value t.id ] [ text ("VS Code: " ++ t.label) ])
+                           )
+                    )
                 ]
             ]
         , case model.errorBanner of
@@ -2360,13 +2764,18 @@ view model =
                 , railButton model.surface GitSurface "Git" "⌘2" gitChangedCount False
                 , railButton model.surface SpecSurface "Spec" "⌘3" specProblemCount True
                 , railButton model.surface AgentsSurface "Agents" "⌘4" runningAgentsCount False
+                , railButton model.surface ExtensionsSurface "Exts" "⌘5" enabledExtensionsCount False
                 , div [ class "rail-spacer" ] []
                 ]
             , div [ class "surface-column" ]
                 [ main_ [ class "surface-host" ]
                     [ case model.workspace of
                         Nothing ->
-                            viewFullScreenWorkspacePicker model
+                            if model.surface == ExtensionsSurface then
+                                ExtensionsView.viewExtensionsSurface model
+
+                            else
+                                viewFullScreenWorkspacePicker model
 
                         Just _ ->
                             case model.surface of
@@ -2381,6 +2790,9 @@ view model =
 
                                 AgentsSurface ->
                                     AgentsView.viewAgentsSurface model
+
+                                ExtensionsSurface ->
+                                    ExtensionsView.viewExtensionsSurface model
                     ]
                 , if model.workspace /= Nothing then
                     TerminalDock.viewTerminalDock model
@@ -2389,8 +2801,11 @@ view model =
                     text ""
                 ]
             ]
+        , viewExtStatusBar model
         , FilesView.viewQuickJumpModal model
         , viewWorkspaceModal model
+        , viewCommandPaletteModal model
+        , viewExtWebviewModal model
         , case model.toast of
             Just t ->
                 div [ class "toast-pill", onClick DismissToast ] [ text t ]
@@ -2416,6 +2831,9 @@ railButton active target labelText hint badgeCount isDanger =
 
                 AgentsSurface ->
                     "⌘"
+
+                ExtensionsSurface ->
+                    "⊞"
     in
     button
         [ class
@@ -2634,3 +3052,226 @@ viewDirectoryBrowserRow entry =
             ]
             [ text "Open" ]
         ]
+
+
+
+-- COMMAND PALETTE, STATUS BAR & EXTENSION WEBVIEWS
+-- Spec: EXT-5, APP-3
+
+
+type alias PaletteEntry =
+    { label : String
+    , detail : String
+    , msg : Msg
+    }
+
+
+matchingPaletteCommands : Model -> List PaletteEntry
+matchingPaletteCommands model =
+    let
+        builtins =
+            [ { label = "Editor: Toggle File Minimap", detail = "Show or hide the right-hand VS Code minimap", msg = ToggleEditorMinimap }
+            , { label = "Editor: Format Document", detail = "Shift+Alt+F", msg = FormatActiveFile }
+            , { label = "Terminal: Toggle Built-in Terminal Dock", detail = "Ctrl+`", msg = ToggleTerminalDock }
+            , { label = "View: Go to Files & Editor", detail = "Ctrl+1", msg = SwitchSurface FilesSurface }
+            , { label = "View: Go to Live Git Changes", detail = "Ctrl+2", msg = SwitchSurface GitSurface }
+            , { label = "View: Go to Spec Browser", detail = "Ctrl+3", msg = SwitchSurface SpecSurface }
+            , { label = "View: Go to CLI Agent Sessions", detail = "Ctrl+4", msg = SwitchSurface AgentsSurface }
+            , { label = "View: Go to VS Code Extensions", detail = "Ctrl+5", msg = SwitchSurface ExtensionsSurface }
+            , { label = "Extensions: Install Tokyo Night & Spec Companion Starter Pack", detail = "Built-in VS Code extension", msg = InstallStarterExtensionPack }
+            , { label = "Extensions: Import from ~/.vscode/extensions", detail = "Import installed VS Code extensions", msg = ImportLocalVsCodeExts }
+            , { label = "Extensions: Toggle Extension Host Output Logs", detail = "Extension Host", msg = ToggleExtOutput (not model.extOutputOpen) }
+            , { label = "Workspace: Switch or Open Folder…", detail = "Project browser", msg = ToggleWorkspaceModal True }
+            ]
+
+        extEntries =
+            model.extensionsSnapshot
+                |> Maybe.map .commands
+                |> Maybe.withDefault []
+                |> List.map
+                    (\c ->
+                        { label =
+                            (c.category |> Maybe.map (\cat -> cat ++ ": ") |> Maybe.withDefault "")
+                                ++ c.title
+                        , detail = c.command
+                        , msg = ExecuteExtCommand c.command
+                        }
+                    )
+
+        q =
+            String.toLower (String.trim model.commandPaletteQuery)
+
+        allCmds =
+            extEntries ++ builtins
+    in
+    if q == "" then
+        allCmds
+
+    else
+        List.filter
+            (\item ->
+                String.contains q (String.toLower item.label)
+                    || String.contains q (String.toLower item.detail)
+            )
+            allCmds
+
+
+viewCommandPaletteModal : Model -> Html Msg
+viewCommandPaletteModal model =
+    if not model.commandPaletteOpen then
+        text ""
+
+    else
+        let
+            matches =
+                matchingPaletteCommands model
+        in
+        div [ class "modal-backdrop", onClick (ToggleCommandPalette False) ]
+            [ div
+                [ class "modal-card"
+                , style "width" "min(680px, 94vw)"
+                , Html.Events.stopPropagationOn "click" (Decode.succeed ( ToggleCommandPalette True, True ))
+                ]
+                [ Html.form [ class "modal-header", onSubmit SubmitCommandPalette ]
+                    [ span [ class "mono", style "color" "var(--accent)", style "font-weight" "700" ] [ text ">" ]
+                    , input
+                        [ class "input"
+                        , style "flex" "1"
+                        , placeholder "Type a command (Atlas & VS Code Extensions)…"
+                        , value model.commandPaletteQuery
+                        , onInput UpdateCommandPaletteQuery
+                        , autofocus True
+                        ]
+                        []
+                    , button [ class "btn btn-sm", type_ "button", onClick (ToggleCommandPalette False) ] [ text "Esc" ]
+                    ]
+                , div [ class "modal-body" ]
+                    (if List.isEmpty matches then
+                        [ div [ style "padding" "18px", style "text-align" "center", style "color" "var(--fg-muted)" ]
+                            [ text "No matching commands." ]
+                        ]
+
+                     else
+                        List.indexedMap
+                            (\idx item ->
+                                button
+                                    [ class
+                                        ("quick-row"
+                                            ++ (if idx == 0 then
+                                                    " active"
+
+                                                else
+                                                    ""
+                                               )
+                                        )
+                                    , type_ "button"
+                                    , onClick item.msg
+                                    ]
+                                    [ strong [] [ text item.label ]
+                                    , span [ class "mono", style "font-size" "11.5px", style "color" "var(--fg-muted)" ]
+                                        [ text item.detail ]
+                                    ]
+                            )
+                            matches
+                    )
+                ]
+            ]
+
+
+viewExtStatusBar : Model -> Html Msg
+viewExtStatusBar model =
+    let
+        activeExtCount =
+            model.extensionsSnapshot
+                |> Maybe.map (\s -> List.length (List.filter .activeInHost s.extensions))
+                |> Maybe.withDefault 0
+
+        hostRuntime =
+            model.extensionsSnapshot
+                |> Maybe.andThen .hostRuntime
+                |> Maybe.withDefault "idle"
+    in
+    footer [ class "ext-statusbar" ]
+        [ div [ style "display" "flex", style "align-items" "center", style "gap" "8px", style "overflow-x" "auto" ]
+            (button
+                [ class "ext-status-item"
+                , onClick (SwitchSurface ExtensionsSurface)
+                , title "Open VS Code Extensions surface (Ctrl+5)"
+                ]
+                [ text
+                    ("⊞ ExtHost ("
+                        ++ hostRuntime
+                        ++ "): "
+                        ++ String.fromInt activeExtCount
+                        ++ " active"
+                    )
+                ]
+                :: List.map
+                    (\item ->
+                        button
+                            [ class "ext-status-item"
+                            , title item.tooltip
+                            , onClick
+                                (case item.command of
+                                    Just cmd ->
+                                        ExecuteExtCommand cmd
+
+                                    Nothing ->
+                                        SwitchSurface ExtensionsSurface
+                                )
+                            ]
+                            [ text item.text ]
+                    )
+                    model.extStatusBar
+            )
+        , div [ style "display" "flex", style "align-items" "center", style "gap" "8px" ]
+            [ button
+                [ class "ext-status-item"
+                , onClick ToggleEditorMinimap
+                ]
+                [ text
+                    (if model.showMinimap then
+                        "Minimap: On"
+
+                     else
+                        "Minimap: Off"
+                    )
+                ]
+            , button
+                [ class "ext-status-item"
+                , onClick (ToggleCommandPalette True)
+                ]
+                [ text "Ctrl+Shift+P" ]
+            ]
+        ]
+
+
+viewExtWebviewModal : Model -> Html Msg
+viewExtWebviewModal model =
+    case model.extWebview of
+        Nothing ->
+            text ""
+
+        Just panel ->
+            div [ class "modal-backdrop", onClick CloseExtWebview ]
+                [ div
+                    [ class "modal-card"
+                    , style "width" "min(860px, 94vw)"
+                    , style "height" "min(620px, 84vh)"
+                    , Html.Events.stopPropagationOn "click" (Decode.succeed ( UpdateCommandPaletteQuery model.commandPaletteQuery, True ))
+                    ]
+                    [ div [ class "modal-header", style "justify-content" "space-between" ]
+                        [ strong [] [ text panel.title ]
+                        , button [ class "btn btn-sm", onClick CloseExtWebview ] [ text "Close" ]
+                        ]
+                    , iframe
+                        [ attribute "sandbox" "allow-scripts"
+                        , attribute "srcdoc" panel.html
+                        , style "flex" "1"
+                        , style "width" "100%"
+                        , style "border" "none"
+                        , style "background" "#ffffff"
+                        ]
+                        []
+                    ]
+                ]

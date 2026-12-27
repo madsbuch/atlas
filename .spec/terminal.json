@@ -21,9 +21,18 @@
   "requirements": [
     {
       "id": "TRM-1",
-      "text": "A bottom terminal dock of height `bar.terminal-height` can be toggled open and closed (`Ctrl+\\`` or `Cmd+\\`` or the top-bar Terminal button) across `Files`, `Git` and `Spec`, keeping running shell sessions alive while collapsed.",
+      "text": "A bottom terminal dock of default height `bar.terminal-height` can be toggled open and closed (`Ctrl+\\`` or `Cmd+\\`` or the top-bar Terminal button) across workspace surfaces, resized continuously via its top drag handle, and keeps running shell sessions alive while collapsed.",
+      "version": 2,
+      "history": [
+        {
+          "version": 1,
+          "text": "A bottom terminal dock of height `bar.terminal-height` can be toggled open and closed (`Ctrl+\\`` or `Cmd+\\`` or the top-bar Terminal button) across `Files`, `Git` and `Spec`, keeping running shell sessions alive while collapsed.",
+          "reason": "Made the terminal dock continuously resizable via a drag splitter handle and available across all workspace surfaces including Extensions."
+        }
+      ],
       "related": [
-        "#bar.terminal-height"
+        "#bar.terminal-height",
+        "#APP-5"
       ]
     },
     {
