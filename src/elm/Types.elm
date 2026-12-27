@@ -38,6 +38,22 @@ type alias BootstrapPayload =
     }
 
 
+type alias DirectoryEntry =
+    { name : String
+    , path : String
+    , isGitRepo : Bool
+    , hasSpec : Bool
+    }
+
+
+type alias DirectoryListing =
+    { currentPath : String
+    , parentPath : Maybe String
+    , canOpenCurrent : Bool
+    , entries : List DirectoryEntry
+    }
+
+
 
 -- FILES & EDITOR
 
@@ -686,6 +702,7 @@ type alias Model =
     , theme : String
     , workspaceModalOpen : Bool
     , workspacePathInput : String
+    , directoryListing : Maybe DirectoryListing
     , quickJumpOpen : Bool
     , quickJumpQuery : String
     , errorBanner : Maybe String
@@ -757,6 +774,7 @@ type Msg
     | ToggleWorkspaceModal Bool
     | UpdateWorkspaceInput String
     | SubmitOpenWorkspace String
+    | BrowseDirectory (Maybe String)
     | ToggleQuickJump Bool
     | UpdateQuickJumpQuery String
     | QuickJumpSubmit

@@ -15,6 +15,29 @@ use crate::git_cmd::{is_git_repo, run_git};
 
 // Spec: FIL-5
 pub const MAX_EDITOR_FILE_BYTES: u64 = 2_097_152;
+pub const MAX_WORKSPACE_FILES: usize = 20_000;
+
+pub fn is_heavy_vendor_or_build_dir(name: &str) -> bool {
+    matches!(
+        name,
+        "node_modules"
+            | "target"
+            | ".elm"
+            | "elm-stuff"
+            | "dist"
+            | ".cache"
+            | ".local"
+            | ".cargo"
+            | ".rustup"
+            | ".bun"
+            | ".npm"
+            | ".pnpm-store"
+            | ".venv"
+            | "venv"
+            | "__pycache__"
+            | ".atlas-worktrees"
+    )
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -333,6 +356,9 @@ pub fn list_workspace_files(
             return false;
         }
         if !include_ignored {
+            if e.file_type().is_dir() && is_heavy_vendor_or_build_dir(&name) {
+                return false;
+            }
             if let Ok(rel) = e.path().strip_prefix(&canonical) {
                 let rel_str = rel.to_string_lossy().replace('\\', "/");
                 if is_path_ignored(&rel_str, &git_info) {
@@ -342,6 +368,9 @@ pub fn list_workspace_files(
         }
         true
     }) {
+        if flat_files.len() >= MAX_WORKSPACE_FILES {
+            break;
+        }
         let Ok(entry) = entry else {
             continue;
         };

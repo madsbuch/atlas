@@ -1,5 +1,5 @@
-// Workspace discovery, switching, recent workspace history, persisted theme,
-// and strict dev/production environment separation.
+// Workspace discovery, safe home/root guards, 1-level directory browser,
+// recent workspace history, persisted theme, and dev/production separation.
 // Spec: APP-1, APP-4, DEV-2, DEV-3, DEV-4
 
 use std::ffi::OsStr;
@@ -14,6 +14,7 @@ use crate::git_cmd::is_git_repo;
 pub const PRODUCTION_IDENTIFIER: &str = "com.madsbuch.atlas";
 pub const DEV_IDENTIFIER: &str = "com.madsbuch.atlas.dev";
 const MAX_RECENT_WORKSPACES: usize = 12;
+const MAX_DIRECTORY_ENTRIES: usize = 250;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -51,6 +52,24 @@ pub struct BootstrapPayload {
     pub is_dev: bool,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DirectoryEntry {
+    pub name: String,
+    pub path: String,
+    pub is_git_repo: bool,
+    pub has_spec: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DirectoryListingPayload {
+    pub current_path: String,
+    pub parent_path: Option<String>,
+    pub can_open_current: bool,
+    pub entries: Vec<DirectoryEntry>,
+}
+
 pub fn normalize_theme(theme: &str) -> String {
     match theme {
         "light" | "dark" | "system" => theme.to_string(),
@@ -58,6 +77,42 @@ pub fn normalize_theme(theme: &str) -> String {
     }
 }
 
+pub fn user_home_dir() -> Option<PathBuf> {
+    let raw = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
+    if raw.is_empty() {
+        return None;
+    }
+    let path = PathBuf::from(raw);
+    Some(fs::canonicalize(&path).unwrap_or(path))
+}
+
+/// Returns `true` for `$HOME`, `/`, and broad OS root directories that must
+/// never be opened recursively as an editor workspace.
+// Spec: APP-1
+pub fn is_broad_system_or_home_dir(dir: &Path) -> bool {
+    is_broad_dir_with_home(dir, user_home_dir().as_deref())
+}
+
+fn is_broad_dir_with_home(dir: &Path, home: Option<&Path>) -> bool {
+    let canonical = fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    if canonical.parent().is_none() {
+        return true;
+    }
+    if let Some(h) = home {
+        let canon_home = fs::canonicalize(h).unwrap_or_else(|_| h.to_path_buf());
+        if canonical == canon_home {
+            return true;
+        }
+    }
+    const SYSTEM_ROOTS: &[&str] = &[
+        "/home", "/Users", "/root", "/tmp", "/var", "/usr", "/etc", "/opt", "/proc", "/sys",
+        "/dev", "/run",
+    ];
+    let as_str = canonical.to_string_lossy();
+    SYSTEM_ROOTS.iter().any(|&root| as_str == root)
+}
+
+// Spec: APP-1
 pub fn summarize_workspace(dir: &Path) -> AtlasResult<WorkspaceSummary> {
     let canonical = fs::canonicalize(dir).map_err(|err| {
         AtlasError::msg(format!(
@@ -71,12 +126,18 @@ pub fn summarize_workspace(dir: &Path) -> AtlasResult<WorkspaceSummary> {
             canonical.display()
         )));
     }
+    if is_broad_system_or_home_dir(&canonical) {
+        return Err(AtlasError::msg(format!(
+            "Refusing to open home or system root folder \"{}\" as a workspace. Pick a project folder inside it instead.",
+            canonical.display()
+        )));
+    }
     let name = canonical
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| canonical.to_string_lossy().into_owned());
     let has_spec = canonical.join(".spec").is_dir();
-    let git = is_git_repo(&canonical);
+    let git = canonical.join(".git").exists() || is_git_repo(&canonical);
     Ok(WorkspaceSummary {
         path: canonical.to_string_lossy().into_owned(),
         name,
@@ -85,13 +146,49 @@ pub fn summarize_workspace(dir: &Path) -> AtlasResult<WorkspaceSummary> {
     })
 }
 
+pub fn sanitize_prefs(prefs: &mut AppPrefs, home: Option<&Path>) -> bool {
+    let mut changed = false;
+    let normalized_theme = normalize_theme(&prefs.theme);
+    if normalized_theme != prefs.theme {
+        prefs.theme = normalized_theme;
+        changed = true;
+    }
+    if let Some(active) = &prefs.active_workspace {
+        if is_broad_dir_with_home(Path::new(active), home) {
+            prefs.active_workspace = None;
+            changed = true;
+        }
+    }
+    let before_len = prefs.recent_workspaces.len();
+    prefs
+        .recent_workspaces
+        .retain(|p| !is_broad_dir_with_home(Path::new(p), home));
+    if prefs.recent_workspaces.len() != before_len {
+        changed = true;
+    }
+    if prefs.active_workspace.is_none() {
+        if let Some(first_valid) = prefs
+            .recent_workspaces
+            .iter()
+            .find(|p| Path::new(p.as_str()).is_dir())
+            .cloned()
+        {
+            prefs.active_workspace = Some(first_valid);
+            changed = true;
+        }
+    }
+    changed
+}
+
 pub fn load_prefs(config_dir: &Path) -> AppPrefs {
     let file = config_dir.join("prefs.json");
     let Ok(raw) = fs::read_to_string(file) else {
         return AppPrefs::default();
     };
     let mut prefs: AppPrefs = serde_json::from_str(&raw).unwrap_or_default();
-    prefs.theme = normalize_theme(&prefs.theme);
+    if sanitize_prefs(&mut prefs, user_home_dir().as_deref()) {
+        let _ = save_prefs(config_dir, &prefs);
+    }
     prefs
 }
 
@@ -104,6 +201,9 @@ pub fn save_prefs(config_dir: &Path, prefs: &AppPrefs) -> AtlasResult<()> {
 }
 
 pub fn record_recent_workspace(prefs: &mut AppPrefs, canonical_path: &str) {
+    if is_broad_system_or_home_dir(Path::new(canonical_path)) {
+        return;
+    }
     prefs.active_workspace = Some(canonical_path.to_string());
     prefs
         .recent_workspaces
@@ -116,25 +216,118 @@ pub fn record_recent_workspace(prefs: &mut AppPrefs, canonical_path: &str) {
     }
 }
 
+// Spec: APP-1
 pub fn resolve_initial_workspace(cli_arg: Option<&str>, prefs: &AppPrefs) -> Option<PathBuf> {
     if let Some(arg) = cli_arg {
         let candidate = PathBuf::from(arg);
-        if candidate.is_dir() {
-            return Some(candidate);
-        }
-        if candidate.is_file() {
-            if let Some(parent) = candidate.parent() {
-                return Some(parent.to_path_buf());
+        let dir_opt = if candidate.is_dir() {
+            Some(candidate)
+        } else if candidate.is_file() {
+            candidate.parent().map(Path::to_path_buf)
+        } else {
+            None
+        };
+        if let Some(dir) = dir_opt {
+            if !is_broad_system_or_home_dir(&dir) {
+                return Some(dir);
             }
         }
     }
     if let Some(saved) = &prefs.active_workspace {
         let path = PathBuf::from(saved);
-        if path.is_dir() {
+        if path.is_dir() && !is_broad_system_or_home_dir(&path) {
             return Some(path);
         }
     }
-    std::env::current_dir().ok().filter(|p| p.is_dir())
+    let cwd = std::env::current_dir().ok().filter(|p| p.is_dir())?;
+    if is_broad_system_or_home_dir(&cwd) {
+        return None;
+    }
+    // Only auto-open the launch working directory when started inside an actual
+    // Git or `.spec` repository (never when launched from a desktop session in `$HOME`).
+    if cwd.join(".git").exists() || cwd.join(".spec").is_dir() || is_git_repo(&cwd) {
+        return Some(cwd);
+    }
+    None
+}
+
+/// Fast 1-level directory browser for choosing a workspace without typing paths.
+/// Hides dot-directories and heavy build folders (`node_modules`, `target`) so
+/// even browsing `$HOME` returns in under a millisecond.
+// Spec: APP-1
+pub fn browse_directories(path: Option<&str>) -> AtlasResult<DirectoryListingPayload> {
+    let target = match path.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(explicit) => PathBuf::from(explicit),
+        None => user_home_dir().unwrap_or_else(|| PathBuf::from("/")),
+    };
+    let canonical = fs::canonicalize(&target).map_err(|err| {
+        AtlasError::msg(format!(
+            "Cannot browse folder \"{}\": {err}",
+            target.display()
+        ))
+    })?;
+    if !canonical.is_dir() {
+        return Err(AtlasError::msg(format!(
+            "\"{}\" is not a directory.",
+            canonical.display()
+        )));
+    }
+
+    let parent_path = canonical.parent().map(|p| p.to_string_lossy().into_owned());
+    let can_open_current = !is_broad_system_or_home_dir(&canonical);
+
+    let read_dir = fs::read_dir(&canonical).map_err(|err| {
+        AtlasError::msg(format!(
+            "Cannot read folder \"{}\": {err}",
+            canonical.display()
+        ))
+    })?;
+
+    let mut entries: Vec<DirectoryEntry> = Vec::new();
+    for item in read_dir {
+        let Ok(entry) = item else {
+            continue;
+        };
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') || name == "node_modules" || name == "target" {
+            continue;
+        }
+        let entry_path = entry.path();
+        if !entry_path.is_dir() {
+            continue;
+        }
+        let is_git = entry_path.join(".git").exists();
+        let has_spec = entry_path.join(".spec").is_dir();
+        entries.push(DirectoryEntry {
+            name,
+            path: entry_path.to_string_lossy().into_owned(),
+            is_git_repo: is_git,
+            has_spec,
+        });
+    }
+
+    entries.sort_by(|a, b| {
+        let a_proj = a.has_spec || a.is_git_repo;
+        let b_proj = b.has_spec || b.is_git_repo;
+        b_proj
+            .cmp(&a_proj)
+            .then_with(|| {
+                a.name
+                    .to_ascii_lowercase()
+                    .cmp(&b.name.to_ascii_lowercase())
+            })
+            .then_with(|| a.name.cmp(&b.name))
+    });
+    if entries.len() > MAX_DIRECTORY_ENTRIES {
+        entries.truncate(MAX_DIRECTORY_ENTRIES);
+    }
+
+    Ok(DirectoryListingPayload {
+        current_path: canonical.to_string_lossy().into_owned(),
+        parent_path,
+        can_open_current,
+        entries,
+    })
 }
 
 /// Refuses to let a debug build start under the production identifier (`com.madsbuch.atlas`)
@@ -202,5 +395,50 @@ mod tests {
             resolve_state_dir(prod_base, false, Some(throwaway.as_os_str())),
             PathBuf::from("/home/mads/.config/com.madsbuch.atlas")
         );
+    }
+
+    // Spec: APP-1
+    #[test]
+    fn rejects_home_and_system_roots_and_browses_one_level_cleanly() {
+        let tmp = tempfile::tempdir().unwrap();
+        let fake_home = tmp.path().join("fake-home");
+        let projects = fake_home.join("my-apps");
+        let repo = projects.join("atlas");
+        fs::create_dir_all(repo.join(".git")).unwrap();
+        fs::create_dir_all(repo.join(".spec")).unwrap();
+        fs::create_dir_all(fake_home.join(".cache/huge")).unwrap();
+
+        assert!(is_broad_dir_with_home(Path::new("/"), Some(&fake_home)));
+        assert!(is_broad_dir_with_home(&fake_home, Some(&fake_home)));
+        assert!(!is_broad_dir_with_home(&repo, Some(&fake_home)));
+
+        let mut poisoned_prefs = AppPrefs {
+            active_workspace: Some(fake_home.to_string_lossy().into_owned()),
+            recent_workspaces: vec![
+                fake_home.to_string_lossy().into_owned(),
+                repo.to_string_lossy().into_owned(),
+            ],
+            theme: "dark".to_string(),
+        };
+        assert!(sanitize_prefs(&mut poisoned_prefs, Some(&fake_home)));
+        assert_eq!(
+            poisoned_prefs.active_workspace,
+            Some(repo.to_string_lossy().into_owned())
+        );
+        assert_eq!(
+            poisoned_prefs.recent_workspaces,
+            vec![repo.to_string_lossy().into_owned()]
+        );
+
+        let home_listing = browse_directories(Some(fake_home.to_string_lossy().as_ref())).unwrap();
+        // `.cache` dot-directory is hidden.
+        assert_eq!(home_listing.entries.len(), 1);
+        assert_eq!(home_listing.entries[0].name, "my-apps");
+
+        let apps_listing = browse_directories(Some(projects.to_string_lossy().as_ref())).unwrap();
+        assert_eq!(apps_listing.entries.len(), 1);
+        assert_eq!(apps_listing.entries[0].name, "atlas");
+        assert!(apps_listing.entries[0].is_git_repo);
+        assert!(apps_listing.entries[0].has_spec);
     }
 }

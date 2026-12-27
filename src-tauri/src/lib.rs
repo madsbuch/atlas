@@ -1,4 +1,6 @@
-// Tauri application state and command handlers bridging Rust to Elm.
+// Tauri application state and async command handlers bridging Rust to Elm.
+// Runs filesystem, Git, and `.spec` I/O on background blocking workers so the
+// GTK/WebKit window thread renders immediately and never freezes.
 // Spec: APP-1, APP-4, FIL-1, FIL-4, FIL-7, FIL-9, GIT-1, GIT-2, GIT-5, SPC-1, SPC-6, SPD-1, SRW-1, SRW-4, SRW-5, AGT-1, AGT-2, TRM-2, ENG-1
 
 pub mod diff;
@@ -40,9 +42,9 @@ use crate::spec_diff::{diff_specs, to_reconcile, SpecDiffPayload, ToReconcileEnt
 use crate::spec_prompt::generate_rework_handover;
 use crate::watcher::WorkspaceWatcher;
 use crate::workspace::{
-    check_startup_identifier, load_prefs, normalize_theme, record_recent_workspace,
-    resolve_initial_workspace, resolve_state_dir, save_prefs, summarize_workspace, AppPrefs,
-    BootstrapPayload,
+    browse_directories as browse_workspace_directories, check_startup_identifier, load_prefs,
+    normalize_theme, record_recent_workspace, resolve_initial_workspace, resolve_state_dir,
+    save_prefs, summarize_workspace, AppPrefs, BootstrapPayload, DirectoryListingPayload,
 };
 
 pub struct AppState {
@@ -71,54 +73,97 @@ fn require_workspace_path(workspace: &str) -> AtlasResult<PathBuf> {
     Ok(p)
 }
 
-#[tauri::command]
-fn get_bootstrap(app: AppHandle, state: State<'_, AppState>) -> AtlasResult<BootstrapPayload> {
-    let mut prefs = state
-        .prefs
-        .lock()
-        .map_err(|_| AtlasError::msg("Preferences lock poisoned."))?;
+async fn run_blocking<T, F>(job: F) -> AtlasResult<T>
+where
+    T: Send + 'static,
+    F: FnOnce() -> AtlasResult<T> + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(job)
+        .await
+        .map_err(|err| AtlasError::msg(format!("Background worker failed: {err}")))?
+}
 
-    let summary = if let Some(active) = prefs.active_workspace.clone() {
-        summarize_workspace(Path::new(&active)).ok()
-    } else {
-        None
+#[tauri::command]
+async fn get_bootstrap(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> AtlasResult<BootstrapPayload> {
+    let active_opt = {
+        let prefs = state
+            .prefs
+            .lock()
+            .map_err(|_| AtlasError::msg("Preferences lock poisoned."))?;
+        prefs.active_workspace.clone()
+    };
+
+    let summary = match active_opt {
+        Some(active) => {
+            run_blocking(move || Ok(summarize_workspace(Path::new(&active)).ok())).await?
+        }
+        None => None,
+    };
+
+    let config_dir = state.config_dir.clone();
+    let (recent_workspaces, theme) = {
+        let mut prefs = state
+            .prefs
+            .lock()
+            .map_err(|_| AtlasError::msg("Preferences lock poisoned."))?;
+        if let Some(ws) = &summary {
+            record_recent_workspace(&mut prefs, &ws.path);
+            let _ = save_prefs(&config_dir, &prefs);
+        } else if prefs.active_workspace.is_some() {
+            prefs.active_workspace = None;
+            let _ = save_prefs(&config_dir, &prefs);
+        }
+        (prefs.recent_workspaces.clone(), prefs.theme.clone())
     };
 
     if let Some(ws) = &summary {
-        record_recent_workspace(&mut prefs, &ws.path);
-        let _ = save_prefs(&state.config_dir, &prefs);
         let _ = state.watcher.watch(app, Path::new(&ws.path));
     }
 
     Ok(BootstrapPayload {
         workspace: summary,
-        recent_workspaces: prefs.recent_workspaces.clone(),
-        theme: prefs.theme.clone(),
+        recent_workspaces,
+        theme,
         is_dev: cfg!(debug_assertions),
     })
 }
 
 #[tauri::command]
-fn open_workspace(
+async fn open_workspace(
     app: AppHandle,
     state: State<'_, AppState>,
     path: String,
 ) -> AtlasResult<BootstrapPayload> {
-    let summary = summarize_workspace(Path::new(path.trim()))?;
-    let mut prefs = state
-        .prefs
-        .lock()
-        .map_err(|_| AtlasError::msg("Preferences lock poisoned."))?;
-    record_recent_workspace(&mut prefs, &summary.path);
-    save_prefs(&state.config_dir, &prefs)?;
+    let trimmed = path.trim().to_string();
+    let summary = run_blocking(move || summarize_workspace(Path::new(&trimmed))).await?;
+
+    let config_dir = state.config_dir.clone();
+    let (recent_workspaces, theme) = {
+        let mut prefs = state
+            .prefs
+            .lock()
+            .map_err(|_| AtlasError::msg("Preferences lock poisoned."))?;
+        record_recent_workspace(&mut prefs, &summary.path);
+        save_prefs(&config_dir, &prefs)?;
+        (prefs.recent_workspaces.clone(), prefs.theme.clone())
+    };
+
     let _ = state.watcher.watch(app, Path::new(&summary.path));
 
     Ok(BootstrapPayload {
         workspace: Some(summary),
-        recent_workspaces: prefs.recent_workspaces.clone(),
-        theme: prefs.theme.clone(),
+        recent_workspaces,
+        theme,
         is_dev: cfg!(debug_assertions),
     })
+}
+
+#[tauri::command]
+async fn browse_directories(path: Option<String>) -> AtlasResult<DirectoryListingPayload> {
+    run_blocking(move || browse_workspace_directories(path.as_deref())).await
 }
 
 #[tauri::command]
@@ -134,48 +179,70 @@ fn set_theme(state: State<'_, AppState>, theme: String) -> AtlasResult<String> {
 }
 
 #[tauri::command]
-fn list_files(workspace: String, include_ignored: bool) -> AtlasResult<FileTreePayload> {
-    let ws = require_workspace_path(&workspace)?;
-    list_workspace_files(&ws, include_ignored)
+async fn list_files(workspace: String, include_ignored: bool) -> AtlasResult<FileTreePayload> {
+    run_blocking(move || {
+        let ws = require_workspace_path(&workspace)?;
+        list_workspace_files(&ws, include_ignored)
+    })
+    .await
 }
 
 #[tauri::command]
-fn read_file(workspace: String, path: String) -> AtlasResult<OpenedFilePayload> {
-    let ws = require_workspace_path(&workspace)?;
-    read_workspace_file(&ws, &path)
+async fn read_file(workspace: String, path: String) -> AtlasResult<OpenedFilePayload> {
+    run_blocking(move || {
+        let ws = require_workspace_path(&workspace)?;
+        read_workspace_file(&ws, &path)
+    })
+    .await
 }
 
 #[tauri::command]
-fn write_file(workspace: String, path: String, content: String) -> AtlasResult<OpenedFilePayload> {
-    let ws = require_workspace_path(&workspace)?;
-    write_workspace_file(&ws, &path, &content)
+async fn write_file(
+    workspace: String,
+    path: String,
+    content: String,
+) -> AtlasResult<OpenedFilePayload> {
+    run_blocking(move || {
+        let ws = require_workspace_path(&workspace)?;
+        write_workspace_file(&ws, &path, &content)
+    })
+    .await
 }
 
 #[tauri::command]
-fn create_file(workspace: String, path: String) -> AtlasResult<OpenedFilePayload> {
-    let ws = require_workspace_path(&workspace)?;
-    create_workspace_file(&ws, &path)
+async fn create_file(workspace: String, path: String) -> AtlasResult<OpenedFilePayload> {
+    run_blocking(move || {
+        let ws = require_workspace_path(&workspace)?;
+        create_workspace_file(&ws, &path)
+    })
+    .await
 }
 
 #[tauri::command]
-fn git_overview(
+async fn git_overview(
     workspace: String,
     mode: String,
     target: String,
 ) -> AtlasResult<GitOverviewPayload> {
-    let ws = require_workspace_path(&workspace)?;
-    get_git_overview(&ws, &mode, &target)
+    run_blocking(move || {
+        let ws = require_workspace_path(&workspace)?;
+        get_git_overview(&ws, &mode, &target)
+    })
+    .await
 }
 
 #[tauri::command]
-fn git_file_diff(
+async fn git_file_diff(
     workspace: String,
     mode: String,
     target: String,
     path: String,
 ) -> AtlasResult<FileDiffPayload> {
-    let ws = require_workspace_path(&workspace)?;
-    get_git_file_diff(&ws, &mode, &target, &path)
+    run_blocking(move || {
+        let ws = require_workspace_path(&workspace)?;
+        get_git_file_diff(&ws, &mode, &target, &path)
+    })
+    .await
 }
 
 fn load_built_for_source(
@@ -197,21 +264,16 @@ fn load_built_for_source(
     }
 }
 
-#[tauri::command]
-fn load_spec(
-    state: State<'_, AppState>,
-    workspace: String,
-    source: String,
+fn load_spec_sync(
+    config_dir: &Path,
+    workspace: &str,
+    source: &str,
 ) -> AtlasResult<LoadedSpecPayload> {
-    let ws = require_workspace_path(&workspace)?;
-    let effective_source = if source.is_empty() {
-        "working"
-    } else {
-        source.as_str()
-    };
+    let ws = require_workspace_path(workspace)?;
+    let effective_source = if source.is_empty() { "working" } else { source };
     let (raw_opt, orig_opt) = load_built_for_source(&ws, effective_source)?;
     let mut draft = if effective_source == "working" {
-        load_rework_draft(&state.config_dir, &workspace)
+        load_rework_draft(config_dir, workspace)
     } else {
         ReworkDraft::default()
     };
@@ -255,7 +317,7 @@ fn load_spec(
             for s_id in &settled {
                 draft.items.remove(s_id);
             }
-            let _ = save_rework_draft(&state.config_dir, &workspace, &draft);
+            let _ = save_rework_draft(config_dir, workspace, &draft);
         }
         if draft.active {
             let reworked_built = build_spec(overlaid, &HashMap::new());
@@ -279,179 +341,218 @@ fn load_spec(
 }
 
 #[tauri::command]
-fn compare_specs(
+async fn load_spec(
+    state: State<'_, AppState>,
+    workspace: String,
+    source: String,
+) -> AtlasResult<LoadedSpecPayload> {
+    let config_dir = state.config_dir.clone();
+    run_blocking(move || load_spec_sync(&config_dir, &workspace, &source)).await
+}
+
+#[tauri::command]
+async fn compare_specs(
     state: State<'_, AppState>,
     workspace: String,
     base_source: String,
     target_source: String,
 ) -> AtlasResult<SpecDiffPayload> {
-    let ws = require_workspace_path(&workspace)?;
-    let (_, base_built) = load_built_for_source(&ws, &base_source)?;
-    let target_built = if target_source == "rework" {
-        let (raw_opt, orig_opt) = load_built_for_source(&ws, "working")?;
-        let draft = load_rework_draft(&state.config_dir, &workspace);
-        let orig = orig_opt.unwrap_or_else(|| build_spec(Vec::new(), &HashMap::new()));
-        let (overlaid, _, _) =
-            apply_rework_overlay(raw_opt.as_deref().unwrap_or(&[]), &orig, &draft);
-        Some(build_spec(overlaid, &HashMap::new()))
-    } else {
-        load_built_for_source(&ws, &target_source)?.1
-    };
+    let config_dir = state.config_dir.clone();
+    run_blocking(move || {
+        let ws = require_workspace_path(&workspace)?;
+        let (_, base_built) = load_built_for_source(&ws, &base_source)?;
+        let target_built = if target_source == "rework" {
+            let (raw_opt, orig_opt) = load_built_for_source(&ws, "working")?;
+            let draft = load_rework_draft(&config_dir, &workspace);
+            let orig = orig_opt.unwrap_or_else(|| build_spec(Vec::new(), &HashMap::new()));
+            let (overlaid, _, _) =
+                apply_rework_overlay(raw_opt.as_deref().unwrap_or(&[]), &orig, &draft);
+            Some(build_spec(overlaid, &HashMap::new()))
+        } else {
+            load_built_for_source(&ws, &target_source)?.1
+        };
 
-    Ok(diff_specs(
-        base_built.as_ref(),
-        target_built.as_ref(),
-        &base_source,
-        &target_source,
-    ))
+        Ok(diff_specs(
+            base_built.as_ref(),
+            target_built.as_ref(),
+            &base_source,
+            &target_source,
+        ))
+    })
+    .await
 }
 
 #[tauri::command]
-fn set_rework_active(
+async fn set_rework_active(
     state: State<'_, AppState>,
     workspace: String,
     active: bool,
 ) -> AtlasResult<LoadedSpecPayload> {
-    let mut draft = load_rework_draft(&state.config_dir, &workspace);
-    draft.active = active;
-    save_rework_draft(&state.config_dir, &workspace, &draft)?;
-    load_spec(state, workspace, "working".to_string())
+    let config_dir = state.config_dir.clone();
+    run_blocking(move || {
+        let mut draft = load_rework_draft(&config_dir, &workspace);
+        draft.active = active;
+        save_rework_draft(&config_dir, &workspace, &draft)?;
+        load_spec_sync(&config_dir, &workspace, "working")
+    })
+    .await
 }
 
 #[tauri::command]
-fn save_rework_item(
+async fn save_rework_item(
     state: State<'_, AppState>,
     workspace: String,
     item_id: String,
     item: SpecItem,
 ) -> AtlasResult<LoadedSpecPayload> {
-    // Validate the updated item through the strict JSON schema validator first.
-    let formatted = format_spec_item_json(&item)?;
-    let (validated, _) = parse_spec_item(&formatted).map_err(AtlasError::msg)?;
+    let config_dir = state.config_dir.clone();
+    run_blocking(move || {
+        let formatted = format_spec_item_json(&item)?;
+        let (validated, _) = parse_spec_item(&formatted).map_err(AtlasError::msg)?;
 
-    let mut draft = load_rework_draft(&state.config_dir, &workspace);
-    draft.active = true;
-    draft.items.insert(item_id, validated);
-    save_rework_draft(&state.config_dir, &workspace, &draft)?;
-    load_spec(state, workspace, "working".to_string())
+        let mut draft = load_rework_draft(&config_dir, &workspace);
+        draft.active = true;
+        draft.items.insert(item_id, validated);
+        save_rework_draft(&config_dir, &workspace, &draft)?;
+        load_spec_sync(&config_dir, &workspace, "working")
+    })
+    .await
 }
 
 #[tauri::command]
-fn revert_rework_item(
+async fn revert_rework_item(
     state: State<'_, AppState>,
     workspace: String,
     item_id: String,
 ) -> AtlasResult<LoadedSpecPayload> {
-    let mut draft = load_rework_draft(&state.config_dir, &workspace);
-    draft.items.remove(&item_id);
-    save_rework_draft(&state.config_dir, &workspace, &draft)?;
-    load_spec(state, workspace, "working".to_string())
+    let config_dir = state.config_dir.clone();
+    run_blocking(move || {
+        let mut draft = load_rework_draft(&config_dir, &workspace);
+        draft.items.remove(&item_id);
+        save_rework_draft(&config_dir, &workspace, &draft)?;
+        load_spec_sync(&config_dir, &workspace, "working")
+    })
+    .await
 }
 
 #[tauri::command]
-fn discard_rework(state: State<'_, AppState>, workspace: String) -> AtlasResult<LoadedSpecPayload> {
-    let draft = ReworkDraft {
-        active: false,
-        items: BTreeMap::new(),
-    };
-    save_rework_draft(&state.config_dir, &workspace, &draft)?;
-    load_spec(state, workspace, "working".to_string())
+async fn discard_rework(
+    state: State<'_, AppState>,
+    workspace: String,
+) -> AtlasResult<LoadedSpecPayload> {
+    let config_dir = state.config_dir.clone();
+    run_blocking(move || {
+        let draft = ReworkDraft {
+            active: false,
+            items: BTreeMap::new(),
+        };
+        save_rework_draft(&config_dir, &workspace, &draft)?;
+        load_spec_sync(&config_dir, &workspace, "working")
+    })
+    .await
 }
 
 #[tauri::command]
-fn review_rework(
+async fn review_rework(
     state: State<'_, AppState>,
     workspace: String,
     note: String,
 ) -> AtlasResult<ReworkReviewPayload> {
-    let ws = require_workspace_path(&workspace)?;
-    let summary = summarize_workspace(&ws)?;
-    let git = get_git_overview(&ws, "working", "")?;
-    let branch = if git.branch.is_empty() {
-        "main".to_string()
-    } else {
-        git.branch
-    };
+    let config_dir = state.config_dir.clone();
+    run_blocking(move || {
+        let ws = require_workspace_path(&workspace)?;
+        let summary = summarize_workspace(&ws)?;
+        let git = get_git_overview(&ws, "working", "")?;
+        let branch = if git.branch.is_empty() {
+            "main".to_string()
+        } else {
+            git.branch
+        };
 
-    let (raw_opt, orig_opt) = load_built_for_source(&ws, "working")?;
-    let orig = orig_opt.unwrap_or_else(|| build_spec(Vec::new(), &HashMap::new()));
-    let draft = load_rework_draft(&state.config_dir, &workspace);
-    let (overlaid, changed, _) =
-        apply_rework_overlay(raw_opt.as_deref().unwrap_or(&[]), &orig, &draft);
-    let after = build_spec(overlaid, &HashMap::new());
+        let (raw_opt, orig_opt) = load_built_for_source(&ws, "working")?;
+        let orig = orig_opt.unwrap_or_else(|| build_spec(Vec::new(), &HashMap::new()));
+        let draft = load_rework_draft(&config_dir, &workspace);
+        let (overlaid, changed, _) =
+            apply_rework_overlay(raw_opt.as_deref().unwrap_or(&[]), &orig, &draft);
+        let after = build_spec(overlaid, &HashMap::new());
 
-    let diff = diff_specs(Some(&orig), Some(&after), "Disk (.spec)", "Rework draft");
-    let reconcile = to_reconcile(&diff, Some(&orig), &after);
-    let handover_prompt =
-        generate_rework_handover(&summary.name, &branch, &diff, &changed, &note, &reconcile);
-    let changed_files = changed.into_iter().map(|c| c.path).collect();
+        let diff = diff_specs(Some(&orig), Some(&after), "Disk (.spec)", "Rework draft");
+        let reconcile = to_reconcile(&diff, Some(&orig), &after);
+        let handover_prompt =
+            generate_rework_handover(&summary.name, &branch, &diff, &changed, &note, &reconcile);
+        let changed_files = changed.into_iter().map(|c| c.path).collect();
 
-    Ok(ReworkReviewPayload {
-        diff,
-        reconcile,
-        handover_prompt,
-        changed_files,
+        Ok(ReworkReviewPayload {
+            diff,
+            reconcile,
+            handover_prompt,
+            changed_files,
+        })
     })
+    .await
 }
 
 // Spec: SRW-5
 #[tauri::command]
-fn apply_rework_to_disk(
+async fn apply_rework_to_disk(
     state: State<'_, AppState>,
     workspace: String,
 ) -> AtlasResult<LoadedSpecPayload> {
-    let ws = require_workspace_path(&workspace)?;
-    let draft = load_rework_draft(&state.config_dir, &workspace);
-    if draft.items.is_empty() {
-        return Err(AtlasError::msg("No rework changes to apply."));
-    }
-
-    let (_, orig_opt) = load_built_for_source(&ws, "working")?;
-    let orig = orig_opt.unwrap_or_else(|| build_spec(Vec::new(), &HashMap::new()));
-    let spec_root = ws.join(SPEC_DIR);
-    fs::create_dir_all(&spec_root)?;
-
-    let mut writes: Vec<(PathBuf, String)> = Vec::new();
-    for (item_id, item) in &draft.items {
-        let mut candidate = item.clone();
-        if let Some(orig_schema) = orig
-            .nodes
-            .get(item_id)
-            .and_then(|n| n.item.as_ref())
-            .and_then(|i| i.schema.clone())
-        {
-            candidate.schema = Some(orig_schema);
+    let config_dir = state.config_dir.clone();
+    run_blocking(move || {
+        let ws = require_workspace_path(&workspace)?;
+        let draft = load_rework_draft(&config_dir, &workspace);
+        if draft.items.is_empty() {
+            return Err(AtlasError::msg("No rework changes to apply."));
         }
-        let formatted = format_spec_item_json(&candidate)?;
-        let _ = parse_spec_item(&formatted).map_err(AtlasError::msg)?;
-        let rel_in_spec = item_path_in_spec(&orig, item_id);
-        // Guard against traversal in new item ids.
-        if rel_in_spec.contains("..") || rel_in_spec.starts_with('/') {
-            return Err(AtlasError::msg(format!(
-                "Invalid spec item path \"{rel_in_spec}\"."
-            )));
-        }
-        writes.push((spec_root.join(rel_in_spec), formatted));
-    }
 
-    for (target_path, content) in writes {
-        if let Some(parent) = target_path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        fs::write(&target_path, content)?;
-    }
+        let (_, orig_opt) = load_built_for_source(&ws, "working")?;
+        let orig = orig_opt.unwrap_or_else(|| build_spec(Vec::new(), &HashMap::new()));
+        let spec_root = ws.join(SPEC_DIR);
+        fs::create_dir_all(&spec_root)?;
 
-    let cleared = ReworkDraft {
-        active: false,
-        items: BTreeMap::new(),
-    };
-    save_rework_draft(&state.config_dir, &workspace, &cleared)?;
-    load_spec(state, workspace, "working".to_string())
+        let mut writes: Vec<(PathBuf, String)> = Vec::new();
+        for (item_id, item) in &draft.items {
+            let mut candidate = item.clone();
+            if let Some(orig_schema) = orig
+                .nodes
+                .get(item_id)
+                .and_then(|n| n.item.as_ref())
+                .and_then(|i| i.schema.clone())
+            {
+                candidate.schema = Some(orig_schema);
+            }
+            let formatted = format_spec_item_json(&candidate)?;
+            let _ = parse_spec_item(&formatted).map_err(AtlasError::msg)?;
+            let rel_in_spec = item_path_in_spec(&orig, item_id);
+            if rel_in_spec.contains("..") || rel_in_spec.starts_with('/') {
+                return Err(AtlasError::msg(format!(
+                    "Invalid spec item path \"{rel_in_spec}\"."
+                )));
+            }
+            writes.push((spec_root.join(rel_in_spec), formatted));
+        }
+
+        for (target_path, content) in writes {
+            if let Some(parent) = target_path.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::write(&target_path, content)?;
+        }
+
+        let cleared = ReworkDraft {
+            active: false,
+            items: BTreeMap::new(),
+        };
+        save_rework_draft(&config_dir, &workspace, &cleared)?;
+        load_spec_sync(&config_dir, &workspace, "working")
+    })
+    .await
 }
 
 #[tauri::command]
-fn list_agent_clis() -> Vec<AgentCliPreset> {
-    discover_agent_clis()
+async fn list_agent_clis() -> AtlasResult<Vec<AgentCliPreset>> {
+    run_blocking(|| Ok(discover_agent_clis())).await
 }
 
 #[tauri::command]
@@ -565,6 +666,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_bootstrap,
             open_workspace,
+            browse_directories,
             set_theme,
             list_files,
             read_file,

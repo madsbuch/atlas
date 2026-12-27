@@ -136,6 +136,7 @@ app.ports.toBackend.subscribe(async (msg: OutboundPortMessage) => {
   const tagMap: Record<string, string> = {
     get_bootstrap: "bootstrap",
     open_workspace: "bootstrap",
+    browse_directories: "directoryListing",
     set_theme: "themeSaved",
     list_files: "fileTree",
     read_file: "fileOpened",

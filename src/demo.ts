@@ -1361,6 +1361,34 @@ export function handleDemoCommand(cmd: string, args: Record<string, unknown>): u
         isDev: true,
       };
 
+    case "browse_directories":
+      return {
+        currentPath: "/home/mads/my-apps",
+        parentPath: "/home/mads",
+        canOpenCurrent: true,
+        entries: [
+          { name: "atlas", path: DEMO_WORKSPACE, isGitRepo: true, hasSpec: true },
+          {
+            name: "better-github",
+            path: "/home/mads/my-apps/better-github",
+            isGitRepo: true,
+            hasSpec: true,
+          },
+          {
+            name: "commonplace",
+            path: "/home/mads/my-apps/commonplace",
+            isGitRepo: true,
+            hasSpec: true,
+          },
+          {
+            name: "wallstreet",
+            path: "/home/mads/my-apps/wallstreet",
+            isGitRepo: true,
+            hasSpec: true,
+          },
+        ],
+      };
+
     case "set_theme":
       activeTheme = typeof args.theme === "string" ? args.theme : "system";
       return activeTheme;

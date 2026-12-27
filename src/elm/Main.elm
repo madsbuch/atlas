@@ -43,6 +43,7 @@ init flags =
       , theme = "system"
       , workspaceModalOpen = False
       , workspacePathInput = ""
+      , directoryListing = Nothing
       , quickJumpOpen = False
       , quickJumpQuery = ""
       , errorBanner = Nothing
@@ -132,6 +133,14 @@ update msg model =
             ( { model | toast = Nothing }, Cmd.none )
 
         ToggleWorkspaceModal open ->
+            let
+                browseCmd =
+                    if open && model.directoryListing == Nothing then
+                        cmdBrowseDirectories Nothing
+
+                    else
+                        Cmd.none
+            in
             ( { model
                 | workspaceModalOpen = open
                 , workspacePathInput =
@@ -141,8 +150,11 @@ update msg model =
                     else
                         model.workspacePathInput
               }
-            , Cmd.none
+            , browseCmd
             )
+
+        BrowseDirectory pathOpt ->
+            ( model, cmdBrowseDirectories pathOpt )
 
         UpdateWorkspaceInput val ->
             ( { model | workspacePathInput = val }, Cmd.none )
@@ -1101,8 +1113,23 @@ handleInbound rawVal model =
                                             , isDev = model.isDev || boot.isDev
                                             , errorBanner = Nothing
                                         }
+
+                                    initBrowseCmd =
+                                        if boot.workspace == Nothing && model.directoryListing == Nothing then
+                                            cmdBrowseDirectories Nothing
+
+                                        else
+                                            Cmd.none
                                 in
-                                ( nextModel, refreshAllForWorkspace nextModel )
+                                ( nextModel, Cmd.batch [ refreshAllForWorkspace nextModel, initBrowseCmd ] )
+
+                            Err err ->
+                                ( { model | errorBanner = Just (Decode.errorToString err) }, Cmd.none )
+
+                    "directoryListing" ->
+                        case Decode.decodeValue Decoders.directoryListingDecoder env.data of
+                            Ok listing ->
+                                ( { model | directoryListing = Just listing }, Cmd.none )
 
                             Err err ->
                                 ( { model | errorBanner = Just (Decode.errorToString err) }, Cmd.none )
@@ -2191,6 +2218,20 @@ cmdListPtySessions ws =
         [ ( "workspace", Encode.string ws ) ]
 
 
+cmdBrowseDirectories : Maybe String -> Cmd Msg
+cmdBrowseDirectories pathOpt =
+    Ports.sendCmd "browse_directories"
+        [ ( "path"
+          , case pathOpt of
+                Just p ->
+                    Encode.string p
+
+                Nothing ->
+                    Encode.null
+          )
+        ]
+
+
 cmdSpawnShell : String -> Cmd Msg
 cmdSpawnShell ws =
     Ports.sendCmd "spawn_shell_session"
@@ -2325,12 +2366,7 @@ view model =
                 [ main_ [ class "surface-host" ]
                     [ case model.workspace of
                         Nothing ->
-                            div [ class "empty-state" ]
-                                [ h3 [] [ text "Open a workspace folder" ]
-                                , p [] [ text "Choose a local repository folder to explore its files, visualize live Git updates, run CLI coding agents, and read or rework its .spec." ]
-                                , button [ class "btn btn-primary", onClick (ToggleWorkspaceModal True) ]
-                                    [ text "Open Workspace…" ]
-                                ]
+                            viewFullScreenWorkspacePicker model
 
                         Just _ ->
                             case model.surface of
@@ -2415,6 +2451,36 @@ railButton active target labelText hint badgeCount isDanger =
         ]
 
 
+viewFullScreenWorkspacePicker : Model -> Html Msg
+viewFullScreenWorkspacePicker model =
+    div [ class "agent-launcher-screen" ]
+        [ div [ class "agent-launcher-scroll" ]
+            [ div [ class "agent-launcher-form", style "max-width" "860px" ]
+                [ div []
+                    [ h2 [ style "margin" "0 0 6px", style "font-size" "21px" ]
+                        [ text "Open a Project Workspace" ]
+                    , p [ style "margin" "0", style "font-size" "13px", style "color" "var(--fg-muted)" ]
+                        [ text "Pick a repository folder below (or enter a directory path) to explore its files, visualize live Git updates, run CLI coding agents, and read or rework its .spec." ]
+                    ]
+                , Html.form [ style "display" "flex", style "gap" "8px", onSubmit (SubmitOpenWorkspace model.workspacePathInput) ]
+                    [ input
+                        [ class "input mono"
+                        , style "flex" "1"
+                        , style "padding" "8px 11px"
+                        , placeholder "/path/to/your/project"
+                        , value model.workspacePathInput
+                        , onInput UpdateWorkspaceInput
+                        ]
+                        []
+                    , button [ class "btn btn-primary", type_ "submit", disabled (String.trim model.workspacePathInput == "") ]
+                        [ text "Open Path" ]
+                    ]
+                , viewWorkspacePickerBody model
+                ]
+            ]
+        ]
+
+
 viewWorkspaceModal : Model -> Html Msg
 viewWorkspaceModal model =
     if not model.workspaceModalOpen then
@@ -2424,13 +2490,14 @@ viewWorkspaceModal model =
         div [ class "modal-backdrop", onClick (ToggleWorkspaceModal False) ]
             [ div
                 [ class "modal-card"
+                , style "width" "min(740px, 94vw)"
                 , Html.Events.stopPropagationOn "click" (Decode.succeed ( ToggleWorkspaceModal True, True ))
                 ]
                 [ Html.form [ class "modal-header", onSubmit (SubmitOpenWorkspace model.workspacePathInput) ]
                     [ input
                         [ class "input mono"
                         , style "flex" "1"
-                        , placeholder "/home/mads/my-apps/better-github"
+                        , placeholder "/path/to/your/project"
                         , value model.workspacePathInput
                         , onInput UpdateWorkspaceInput
                         , autofocus True
@@ -2439,30 +2506,131 @@ viewWorkspaceModal model =
                     , button [ class "btn btn-sm btn-primary", type_ "submit" ] [ text "Open" ]
                     , button [ class "btn btn-sm", type_ "button", onClick (ToggleWorkspaceModal False) ] [ text "Esc" ]
                     ]
-                , div [ class "modal-body" ]
-                    (div [ class "side-title", style "padding" "6px 10px" ] [ text "Recent workspaces" ]
-                        :: (if List.isEmpty model.recentWorkspaces then
-                                [ div [ style "padding" "12px", style "color" "var(--fg-muted)" ]
-                                    [ text "Enter a local directory path above to open it." ]
-                                ]
-
-                            else
-                                List.map
-                                    (\wsPath ->
-                                        button
-                                            [ class "quick-row mono"
-                                            , onClick (SubmitOpenWorkspace wsPath)
-                                            ]
-                                            [ span [] [ text wsPath ]
-                                            , if Maybe.map .path model.workspace == Just wsPath then
-                                                span [ class "badge badge-success" ] [ text "active" ]
-
-                                              else
-                                                text ""
-                                            ]
-                                    )
-                                    model.recentWorkspaces
-                           )
-                    )
+                , div [ class "modal-body", style "padding" "10px 14px" ]
+                    [ viewWorkspacePickerBody model ]
                 ]
             ]
+
+
+viewWorkspacePickerBody : Model -> Html Msg
+viewWorkspacePickerBody model =
+    div [ style "display" "flex", style "flex-direction" "column", style "gap" "14px" ]
+        [ if List.isEmpty model.recentWorkspaces then
+            text ""
+
+          else
+            div [ class "entry-card", style "margin-bottom" "0" ]
+                [ div [ class "side-title", style "margin-bottom" "6px" ] [ text "Recent workspaces" ]
+                , div [ style "display" "flex", style "flex-direction" "column", style "gap" "2px" ]
+                    (List.map
+                        (\wsPath ->
+                            button
+                                [ class "quick-row mono"
+                                , type_ "button"
+                                , onClick (SubmitOpenWorkspace wsPath)
+                                ]
+                                [ span [] [ text wsPath ]
+                                , if Maybe.map .path model.workspace == Just wsPath then
+                                    span [ class "badge badge-success" ] [ text "active" ]
+
+                                  else
+                                    span [ class "badge" ] [ text "open" ]
+                                ]
+                        )
+                        model.recentWorkspaces
+                    )
+                ]
+        , case model.directoryListing of
+            Nothing ->
+                div [ class "entry-card", style "margin-bottom" "0" ]
+                    [ text "Loading folders…" ]
+
+            Just listing ->
+                div [ class "entry-card", style "margin-bottom" "0" ]
+                    [ div [ style "display" "flex", style "justify-content" "space-between", style "align-items" "center", style "gap" "8px", style "flex-wrap" "wrap", style "margin-bottom" "8px", style "padding-bottom" "8px", style "border-bottom" "1px solid var(--border-muted)" ]
+                        [ div [ style "display" "flex", style "align-items" "center", style "gap" "8px", style "flex-wrap" "wrap" ]
+                            [ case listing.parentPath of
+                                Just parent ->
+                                    button
+                                        [ class "btn btn-sm"
+                                        , type_ "button"
+                                        , onClick (BrowseDirectory (Just parent))
+                                        ]
+                                        [ text "↑ Up" ]
+
+                                Nothing ->
+                                    text ""
+                            , span [ class "mono", style "font-size" "12.5px", style "font-weight" "600" ]
+                                [ text listing.currentPath ]
+                            ]
+                        , if listing.canOpenCurrent then
+                            button
+                                [ class "btn btn-sm btn-primary"
+                                , type_ "button"
+                                , onClick (SubmitOpenWorkspace listing.currentPath)
+                                ]
+                                [ text "Open This Folder" ]
+
+                          else
+                            span [ style "font-size" "11.5px", style "color" "var(--fg-muted)" ]
+                                [ text "Select a project folder below" ]
+                        ]
+                    , if List.isEmpty listing.entries then
+                        div [ style "padding" "10px", style "font-size" "12.5px", style "color" "var(--fg-muted)" ]
+                            [ text "No subdirectories found here." ]
+
+                      else
+                        div [ style "display" "flex", style "flex-direction" "column", style "gap" "3px", style "max-height" "360px", style "overflow-y" "auto" ]
+                            (List.map viewDirectoryBrowserRow listing.entries)
+                    ]
+        ]
+
+
+viewDirectoryBrowserRow : DirectoryEntry -> Html Msg
+viewDirectoryBrowserRow entry =
+    div
+        [ class "quick-row"
+        , style "display" "flex"
+        , style "align-items" "center"
+        , style "justify-content" "space-between"
+        , style "gap" "8px"
+        , style "cursor" "default"
+        ]
+        [ button
+            [ class "link-btn"
+            , type_ "button"
+            , style "display" "inline-flex"
+            , style "align-items" "center"
+            , style "gap" "8px"
+            , style "text-align" "left"
+            , style "flex" "1"
+            , style "text-decoration" "none"
+            , onClick (BrowseDirectory (Just entry.path))
+            , title ("Browse inside " ++ entry.path)
+            ]
+            [ span [] [ text "📁" ]
+            , strong [ class "mono", style "color" "var(--fg)" ] [ text entry.name ]
+            , if entry.isGitRepo then
+                span [ class "badge badge-accent" ] [ text "git" ]
+
+              else
+                text ""
+            , if entry.hasSpec then
+                span [ class "badge badge-done" ] [ text ".spec" ]
+
+              else
+                text ""
+            ]
+        , button
+            [ class
+                (if entry.isGitRepo || entry.hasSpec then
+                    "btn btn-sm btn-primary"
+
+                 else
+                    "btn btn-sm"
+                )
+            , type_ "button"
+            , onClick (SubmitOpenWorkspace entry.path)
+            ]
+            [ text "Open" ]
+        ]

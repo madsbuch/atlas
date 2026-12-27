@@ -2,6 +2,7 @@ module Decoders exposing
     ( InboundEnvelope
     , agentCliListDecoder
     , bootstrapDecoder
+    , directoryListingDecoder
     , encodeGutterMarkers
     , encodeSpecItem
     , envelopeDecoder
@@ -80,6 +81,24 @@ bootstrapDecoder =
         (listField "recentWorkspaces" Decode.string)
         (Decode.field "theme" Decode.string)
         (Decode.oneOf [ Decode.field "isDev" Decode.bool, Decode.succeed False ])
+
+
+directoryEntryDecoder : Decoder DirectoryEntry
+directoryEntryDecoder =
+    Decode.map4 DirectoryEntry
+        (Decode.field "name" Decode.string)
+        (Decode.field "path" Decode.string)
+        (Decode.field "isGitRepo" Decode.bool)
+        (Decode.field "hasSpec" Decode.bool)
+
+
+directoryListingDecoder : Decoder DirectoryListing
+directoryListingDecoder =
+    Decode.map4 DirectoryListing
+        (Decode.field "currentPath" Decode.string)
+        (optField "parentPath" Decode.string)
+        (Decode.field "canOpenCurrent" Decode.bool)
+        (listField "entries" directoryEntryDecoder)
 
 
 repoUpdatedPathsDecoder : Decoder (List String)

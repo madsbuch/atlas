@@ -19,7 +19,15 @@
   "requirements": [
     {
       "id": "APP-1",
-      "text": "Atlas opens on a local workspace folder, using the path passed at launch or the most recently opened workspace, and lets the user switch among recent workspaces or open another folder path."
+      "text": "Atlas opens on a local project workspace folder, using the path passed at launch, the most recently opened workspace, or the current working directory when it is a Git or `.spec` repository — never auto-opening the user's home folder or broad system roots — and provides a directory browser and recent-workspace switcher to open any project folder.",
+      "version": 2,
+      "history": [
+        {
+          "version": 1,
+          "text": "Atlas opens on a local workspace folder, using the path passed at launch or the most recently opened workspace, and lets the user switch among recent workspaces or open another folder path.",
+          "reason": "Prevented desktop launches from opening the user's home directory or broad system roots as a workspace, and added a built-in directory browser for picking project folders."
+        }
+      ]
     },
     {
       "id": "APP-2",
