@@ -1,0 +1,45 @@
+{
+  "$schema": "../schema/spec.schema.json",
+  "title": "Built-in terminal",
+  "summary": "A toggleable multi-tab shell terminal dock available underneath Files, Git and Spec.",
+  "order": 3.6,
+  "description": "Even when agents write most of the code, a developer still runs `cargo test`, `bun test`, `git status` or ad-hoc scripts. The built-in terminal dock keeps real PTY login shells one shortcut away from any workspace surface.",
+  "stories": [
+    {
+      "id": "US-TRM-1",
+      "as": "a developer verifying or building code in Atlas",
+      "want": "a multi-tab shell terminal dock I can toggle on and off underneath Files, Git and Spec",
+      "soThat": "I can run commands directly in the workspace without switching to an external terminal app",
+      "requirements": [
+        "#TRM-1",
+        "#TRM-2",
+        "#TRM-3",
+        "#TRM-4"
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "TRM-1",
+      "text": "A bottom terminal dock of height `bar.terminal-height` can be toggled open and closed (`Ctrl+\\`` or `Cmd+\\`` or the top-bar Terminal button) across `Files`, `Git` and `Spec`, keeping running shell sessions alive while collapsed.",
+      "related": [
+        "#bar.terminal-height"
+      ]
+    },
+    {
+      "id": "TRM-2",
+      "text": "Creating a terminal tab spawns the user's configured shell (`$SHELL`, falling back to `/bin/bash` on Unix) in a real PTY whose working directory is the active workspace."
+    },
+    {
+      "id": "TRM-3",
+      "text": "Multiple terminal tabs can be created, renamed by tab index, switched between, cleared or closed independently inside the dock."
+    },
+    {
+      "id": "TRM-4",
+      "text": "Both the built-in terminal dock and agent session terminals match Atlas's active light and dark theme palette from `.spec/design.json`.",
+      "related": [
+        "#DSN-1"
+      ]
+    }
+  ]
+}

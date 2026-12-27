@@ -1,0 +1,68 @@
+{
+  "$schema": "../../schema/spec.schema.json",
+  "title": "Reworking a spec",
+  "summary": "Draft revisions, additions and deprecations in the Spec browser, then hand them to an in-app agent session or apply them directly to `.spec/`.",
+  "order": 2,
+  "description": "In an agentic editor you both steer in-app CLI agents through specification handovers and edit local `.spec` files directly. Rework mode keeps a safe draft overlay with automatic version and deprecation bookkeeping, and lets you either send the rework directly to an in-app agent session or write the validated changes straight to `.spec/` on disk.",
+  "stories": [
+    {
+      "id": "US-SRW-1",
+      "as": "a product owner shaping requirements in Atlas",
+      "want": "forms that handle requirement ids, version history and deprecation records while I read the spec",
+      "soThat": "I never maintain `.spec` JSON bookkeeping by hand",
+      "requirements": [
+        "#SRW-1",
+        "#SRW-2",
+        "#SRW-3",
+        "#SRW-4"
+      ]
+    },
+    {
+      "id": "US-SRW-2",
+      "as": "a developer ready to act on a spec rework",
+      "want": "to review the rework diff and either send it straight to an in-app agent session or write the changes directly to `.spec/` on disk",
+      "soThat": "an in-app agent can implement the spec and code together, or I can commit the spec changes immediately",
+      "requirements": [
+        "#SRW-5"
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "SRW-1",
+      "text": "Switching rework mode on overlays a persisted per-workspace draft over the workspace's `.spec`; draft items whose JSON already matches disk drop out of the draft automatically."
+    },
+    {
+      "id": "SRW-2",
+      "text": "While reworking, requirements can be added (with a suggested unused id continuing the part's prefix), revised (bumping `version` and appending the previous text and required `reason` to `history`, or keeping `version` for a wording fix), or deprecated with a required `reason` and optional `replacedBy`."
+    },
+    {
+      "id": "SRW-3",
+      "text": "While reworking, user stories and named values can be added, revised (recording value `history` and `reason` when the value changes) and deprecated with a `reason`, part fields (`title`, `summary`, `description`, `deprecation`) and `related` pointers can be edited, and new parts can be added."
+    },
+    {
+      "id": "SRW-4",
+      "text": "Each reworked part's draft changes can be reverted individually, and the whole draft can be discarded at once."
+    },
+    {
+      "id": "SRW-5",
+      "text": "The rework review sheet displays the semantic diff of the draft, lists related entries that were not changed and need reconciliation, and offers both handing the rework directly to an in-app agent session (sending to a running session or spawning a new one) and `Apply to .spec/` (writing the validated JSON files to the workspace's `.spec` folder on disk and clearing the draft).",
+      "version": 2,
+      "history": [
+        {
+          "version": 1,
+          "text": "The rework review sheet displays the semantic diff of the draft, lists related entries that were not changed and need reconciliation, and offers both `Copy agent handover` (a standalone prompt with changed file JSON and reconciliation steps) and `Apply to .spec/` (writing the validated JSON files to the workspace's `.spec` folder on disk and clearing the draft).",
+          "reason": "With in-app CLI agent sessions, rework handovers go straight into a running or newly spawned agent session rather than copying prompts to the clipboard."
+        }
+      ],
+      "related": [
+        "#SPD-1",
+        "#AGT-5"
+      ]
+    }
+  ],
+  "related": [
+    "spec",
+    "spec/diff"
+  ]
+}

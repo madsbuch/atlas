@@ -1,0 +1,80 @@
+{
+  "$schema": "../schema/spec.schema.json",
+  "title": "Agent sessions",
+  "summary": "Orchestrate interactive PTY sessions for external CLI coding agents (`agy`, `claude`, `pi`, `opencode`, `codex` or custom commands) with optional Git worktrees.",
+  "order": 3.5,
+  "description": "Atlas does not implement its own coding agent. Instead, it hosts real pseudo-terminal sessions for whatever CLI coding agents are installed on the machine, optionally isolating parallel sessions in their own Git worktrees and piping `.spec` prompts directly into them.",
+  "stories": [
+    {
+      "id": "US-AGT-1",
+      "as": "a developer who uses multiple CLI coding agents",
+      "want": "to spawn, monitor and switch between interactive TUI sessions of `agy`, `claude`, `pi`, `opencode`, `codex` or any custom CLI inside Atlas",
+      "soThat": "I manage all my agentic sessions in one place without being locked into a single built-in agent",
+      "requirements": [
+        "#AGT-1",
+        "#AGT-2",
+        "#AGT-3",
+        "#AGT-6"
+      ]
+    },
+    {
+      "id": "US-AGT-2",
+      "as": "a developer running agents in parallel or handing over a spec rework",
+      "want": "to optionally isolate a session in its own Git worktree branch and send `.spec` prompts directly into a session",
+      "soThat": "concurrent agents never clobber each other's files and receive exact specification handovers",
+      "requirements": [
+        "#AGT-4",
+        "#AGT-5"
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "AGT-1",
+      "text": "Atlas detects installed agent CLIs on `PATH` (`agy`, `claude`, `pi`, `opencode` and `codex`) and presents a full-surface new-session launcher (shown automatically when no sessions exist, or when starting a new session) to configure any preset or custom CLI command, session title, optional Git worktree branch, and initial prompt without embedding an agent runtime of its own.",
+      "version": 2,
+      "history": [
+        {
+          "version": 1,
+          "text": "Atlas detects installed agent CLIs on `PATH` (`agy`, `claude`, `pi`, `opencode` and `codex`) and lets the user launch a named session using any preset or an arbitrary custom CLI command without embedding an agent runtime of its own.",
+          "reason": "Expanded the new-session launcher from a narrow sidebar card to a full-surface view so preset selection, worktree setup, and multi-line initial prompts have full-screen room."
+        }
+      ]
+    },
+    {
+      "id": "AGT-2",
+      "text": "Each agent session runs in a real OS pseudo-terminal (PTY) attached to an interactive xterm terminal supporting ANSI colors, full-screen TUIs, raw keyboard input and dynamic terminal resizing."
+    },
+    {
+      "id": "AGT-3",
+      "text": "The `Agents` surface lists every session with its title, CLI command, working directory or worktree branch, and live process status (`running` or `exited` with exit code), keeping each session's terminal buffer intact when switching surfaces."
+    },
+    {
+      "id": "AGT-4",
+      "text": "Launching an agent session runs in the open workspace directory by default and offers an option to create or attach an isolated `git worktree` branch under `.atlas-worktrees/` (with one action to open that worktree as the active Atlas workspace).",
+      "related": [
+        "git"
+      ]
+    },
+    {
+      "id": "AGT-5",
+      "text": "Spec tasks (initializing `.spec`, fixing spec validation problems, and handing over a spec rework) dispatch directly into an active in-app agent session or open the new-session launcher pre-filled with the task, without clipboard prompt copying.",
+      "version": 2,
+      "history": [
+        {
+          "version": 1,
+          "text": "From the `Spec` browser and `Rework` review sheet, standalone spec prompts and rework handovers can be sent straight into an active agent session or used to spawn a new agent session.",
+          "reason": "Removed standalone clipboard spec/consistency prompts completely now that CLI agent sessions run in-app."
+        }
+      ],
+      "related": [
+        "#SPC-2",
+        "#SRW-5"
+      ]
+    },
+    {
+      "id": "AGT-6",
+      "text": "An agent session can be stopped (terminating its PTY child process), restarted, or closed from the `Agents` surface."
+    }
+  ]
+}

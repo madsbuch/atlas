@@ -1,0 +1,50 @@
+{
+  "$schema": "../schema/spec.schema.json",
+  "title": "Engineering",
+  "summary": "Rust backend, Elm frontend, typed JSON boundary, dev isolation and automated spec verification.",
+  "order": 5,
+  "description": "Atlas pairs Rust on the Tauri 2 backend with Elm on the frontend so invalid states and unhandled payloads fail at compile time or decode cleanly into UI messages.",
+  "requirements": [
+    {
+      "id": "ENG-1",
+      "text": "The backend is Rust in `src-tauri/` with `unsafe_code = \"forbid\"` and Clippy denying `unwrap_used`, `expect_used`, `panic`, `indexing_slicing`, `todo`, `unimplemented` and `as_conversions` in non-test code; the frontend UI is Elm 0.19.1 in `src/` with a `<atlas-editor>` Custom Element wrapping CodeMirror 6."
+    },
+    {
+      "id": "ENG-2",
+      "text": "Every message crossing the Elm port boundary to or from Tauri commands and watcher events is decoded by an explicit `Json.Decode` decoder in Elm; decode failures surface in the UI rather than throwing runtime exceptions."
+    },
+    {
+      "id": "ENG-3",
+      "text": "`bun run tauri dev` runs with `src-tauri/tauri.dev.conf.json`, appending `dev.id-suffix` to the application identifier and titling the window `Atlas Dev` so development runs keep separate state from installed builds.",
+      "related": [
+        "#dev.id-suffix"
+      ],
+      "deprecation": {
+        "reason": "Development and production isolation now has its own specification part covering separate identifiers, hard startup guards, isolated data subdirectories, the DEV badge and Fedora RPM packaging.",
+        "replacedBy": [
+          "#DEV-1",
+          "#DEV-2",
+          "#DEV-3",
+          "#DEV-4",
+          "#DEV-5"
+        ]
+      }
+    },
+    {
+      "id": "ENG-4",
+      "text": "`bun test` validates `.spec/` without problems, verifies that design tokens and constants match `.spec` named values, and checks that every `Spec:` citation across Rust, Elm, TypeScript and CSS names a live requirement in `.spec/`.",
+      "related": [
+        "#SPC-1",
+        "#DSN-1"
+      ]
+    }
+  ],
+  "values": [
+    {
+      "id": "dev.id-suffix",
+      "type": "text",
+      "value": ".dev",
+      "description": "Suffix appended to the bundle identifier for desktop development runs."
+    }
+  ]
+}

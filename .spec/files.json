@@ -1,0 +1,91 @@
+{
+  "$schema": "../schema/spec.schema.json",
+  "title": "Files and editor",
+  "summary": "Browse every file in the workspace and edit text files with syntax highlighting and Git gutter markers.",
+  "order": 1,
+  "description": "The Files surface gives a complete picture of the workspace tree alongside a CodeMirror 6 editor controlled by Elm. It stays aware of external changes on disk so edits made by coding agents never silently collide with unsaved work.",
+  "stories": [
+    {
+      "id": "US-FIL-1",
+      "as": "a developer exploring a repository",
+      "want": "to see every file and folder we have, with its Git state, and jump to any file by typing part of its name",
+      "soThat": "I can orient myself and reach any file immediately",
+      "requirements": [
+        "#FIL-1",
+        "#FIL-2",
+        "#FIL-3"
+      ]
+    },
+    {
+      "id": "US-FIL-2",
+      "as": "a developer reading or editing code beside an agent",
+      "want": "a real code editor with syntax highlighting, Git gutter markers and conflict warnings when disk changes",
+      "soThat": "I can make surgical edits without overwriting what an agent just wrote",
+      "requirements": [
+        "#FIL-4",
+        "#FIL-6",
+        "#FIL-7",
+        "#FIL-8"
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "FIL-1",
+      "text": "The file explorer lists the workspace's folders and files as an expandable tree, folders before files in alphabetical order, hiding `.git` and `.gitignore`-ignored paths by default with a toggle to include ignored paths."
+    },
+    {
+      "id": "FIL-2",
+      "text": "Filtering the file tree or opening quick file jump ranks workspace files by filename prefix first, filename substring second and path substring third, and pressing `Enter` opens the top match."
+    },
+    {
+      "id": "FIL-3",
+      "text": "Files with working-tree or staged changes show their Git status badge in the explorer, and folders containing changed files show a change indicator.",
+      "related": [
+        "#GIT-1"
+      ]
+    },
+    {
+      "id": "FIL-4",
+      "text": "Selecting a text file opens it in the editor with line numbers, syntax highlighting for its language, undo and redo history, cursor position readout, and its relative path breadcrumb."
+    },
+    {
+      "id": "FIL-5",
+      "text": "Binary files and files larger than `editor.max-file-bytes` are not opened as editable text; the editor pane reports the reason and the file's byte size.",
+      "related": [
+        "#editor.max-file-bytes"
+      ]
+    },
+    {
+      "id": "FIL-6",
+      "text": "The editor gutter marks lines added, modified or deleted relative to `HEAD`.",
+      "related": [
+        "#GIT-5"
+      ]
+    },
+    {
+      "id": "FIL-7",
+      "text": "Editing a file marks its open buffer dirty until saved; saving writes the buffer to disk, clears the dirty mark and updates its Git gutter markers."
+    },
+    {
+      "id": "FIL-8",
+      "text": "When an open file changes on disk while the buffer is clean, the editor reloads the disk contents automatically; when the buffer has unsaved edits, Atlas shows a disk-change banner offering to reload from disk or keep and save the buffer.",
+      "related": [
+        "#GIT-1"
+      ]
+    },
+    {
+      "id": "FIL-9",
+      "text": "A new file can be created at a relative workspace path from the file explorer and opened directly in the editor."
+    }
+  ],
+  "values": [
+    {
+      "id": "editor.max-file-bytes",
+      "type": "number",
+      "value": 2097152,
+      "unit": "bytes",
+      "description": "Largest file opened as editable text in the editor."
+    }
+  ]
+}

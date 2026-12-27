@@ -1,0 +1,63 @@
+{
+  "$schema": "../schema/spec.schema.json",
+  "title": "Atlas",
+  "summary": "An agentic code editor built around specifications, live Git updates, external CLI agents, a built-in terminal and workspace files.",
+  "description": "Traditional editors assume one person typing in one file at a time. Atlas is built for working alongside coding agents without inventing its own locked-in agent: reading and reworking what the product is meant to do in `.spec`, orchestrating interactive CLI agent sessions (`agy`, `claude`, `pi`, `opencode`, `codex`), running shell commands in a built-in terminal dock, watching what agents change in Git as it happens, and inspecting or editing any file in the workspace.",
+  "stories": [
+    {
+      "id": "US-APP-1",
+      "as": "a developer steering coding agents on a repository",
+      "want": "one workspace window where specifications, CLI agent sessions, a shell terminal, live Git changes and files stay one keystroke apart",
+      "soThat": "I can direct and verify agent work without losing my place",
+      "requirements": [
+        "#APP-1",
+        "#APP-2",
+        "#APP-3"
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "APP-1",
+      "text": "Atlas opens on a local workspace folder, using the path passed at launch or the most recently opened workspace, and lets the user switch among recent workspaces or open another folder path."
+    },
+    {
+      "id": "APP-2",
+      "text": "A persistent navigation rail switches between `Files`, `Git`, `Spec` and `Agents`, preserving each surface's open selection and live terminal buffers and showing live counts of changed Git files, spec problems and running agent sessions.",
+      "version": 2,
+      "history": [
+        {
+          "version": 1,
+          "text": "A persistent navigation rail switches between `Files`, `Git` and `Spec`, preserving each surface's open selection and showing live counts of changed Git files and spec problems.",
+          "reason": "Added the Agents surface to the primary rail to manage interactive CLI coding-agent sessions alongside Files, Git and Spec."
+        }
+      ],
+      "related": [
+        "files",
+        "git",
+        "spec",
+        "agents",
+        "terminal"
+      ]
+    },
+    {
+      "id": "APP-3",
+      "text": "Keyboard shortcuts switch to `Files` (`Ctrl+1` or `Cmd+1`), `Git` (`Ctrl+2` or `Cmd+2`), `Spec` (`Ctrl+3` or `Cmd+3`) and `Agents` (`Ctrl+4` or `Cmd+4`), toggle the built-in terminal dock (`Ctrl+\\`` or `Cmd+\\``), open quick file jump (`Ctrl+P` or `Cmd+P`), save the active file (`Ctrl+S` or `Cmd+S`), and refresh workspace state (`Ctrl+R` or `Cmd+R`).",
+      "version": 2,
+      "history": [
+        {
+          "version": 1,
+          "text": "Keyboard shortcuts switch to `Files` (`Ctrl+1` or `Cmd+1`), `Git` (`Ctrl+2` or `Cmd+2`) and `Spec` (`Ctrl+3` or `Cmd+3`), open quick file jump (`Ctrl+P` or `Cmd+P`), save the active file (`Ctrl+S` or `Cmd+S`), and refresh workspace state (`Ctrl+R` or `Cmd+R`).",
+          "reason": "Added keyboard shortcuts for the Agents surface (`Ctrl+4` / `Cmd+4`) and the toggleable bottom terminal dock (`Ctrl+\\`` / `Cmd+\\``)."
+        }
+      ]
+    },
+    {
+      "id": "APP-4",
+      "text": "The theme setting chooses `system`, `light` or `dark`, defaults to `system`, and persists across restarts.",
+      "related": [
+        "#DSN-1"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,43 @@
+{
+  "$schema": "../../schema/spec.schema.json",
+  "title": "Spec changes",
+  "summary": "Compare two versions of a workspace's `.spec` by item, story, requirement and named value.",
+  "order": 1,
+  "description": "A line diff of JSON obscures whether a requirement changed meaning, moved to another part, or was deleted instead of deprecated. Spec comparison matches items and entries by id across the working tree, rework draft, `HEAD` and local branches.",
+  "stories": [
+    {
+      "id": "US-SPD-1",
+      "as": "someone reviewing work on a repository",
+      "want": "to see what changed in the spec by meaning, and especially anything that makes the spec promise less",
+      "soThat": "no dropped or weakened requirement slips through",
+      "requirements": [
+        "#SPD-1",
+        "#SPD-2",
+        "#SPD-3",
+        "#SPD-4"
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "SPD-1",
+      "text": "Comparing two spec sources (working tree, rework draft, `HEAD`, or any local branch) matches items by item id and requirements, stories and values by their unique id across the whole spec, recognizing moved items and moved requirements instead of counting them as deleted."
+    },
+    {
+      "id": "SPD-2",
+      "text": "Reworded requirements and fields render inline word-level prose diffs; requirement changes show level changes (`must` and omitted `level` treated as equal), version bumps with their recorded reason, or a notice when text or level changed without bumping the version."
+    },
+    {
+      "id": "SPD-3",
+      "text": "Changes that take something away from the spec — deleted items or entries, newly deprecated items or entries, lowered requirement levels, or shortened, rewritten or regresed requirement histories — are listed above the comparison and flagged on each affected entry."
+    },
+    {
+      "id": "SPD-4",
+      "text": "The comparison header counts added, changed, moved and removed items and requirements plus promises taken away, and narrows the view to `all`, `added`, `changed`, `moved`, `removed` or `weakened`."
+    }
+  ],
+  "related": [
+    "spec",
+    "git"
+  ]
+}

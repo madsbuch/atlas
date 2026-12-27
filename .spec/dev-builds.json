@@ -1,0 +1,55 @@
+{
+  "$schema": "../schema/spec.schema.json",
+  "title": "Development builds",
+  "summary": "Run and test unfinished code beside the installed production RPM without sharing state or identity.",
+  "order": 6,
+  "description": "Atlas is developed on the same Linux workstation where the production RPM is installed and used daily. Development runs and release builds are separated by application identifier, D-Bus/Wayland identity, startup guard, state directory, and window chrome so neither can interfere with the other.",
+  "stories": [
+    {
+      "id": "US-DEV-1",
+      "as": "a developer with the production Atlas RPM installed on my computer",
+      "want": "development builds to keep their own identifier, data directories and visual identity, and refuse to boot against production data",
+      "soThat": "working on Atlas never touches or collides with my installed Atlas app",
+      "requirements": [
+        "#DEV-1",
+        "#DEV-2",
+        "#DEV-3",
+        "#DEV-4",
+        "#DEV-5"
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "DEV-1",
+      "text": "`bun run tauri dev` and `bun run app` launch with `src-tauri/tauri.dev.conf.json`, running as `Atlas Dev` under `com.madsbuch.atlas` plus `dev.id-suffix` so OS config, WebView storage and desktop window identity stay separate from the installed release app.",
+      "related": [
+        "#dev.id-suffix"
+      ]
+    },
+    {
+      "id": "DEV-2",
+      "text": "A debug build refuses to start if its active Tauri identifier equals the production identifier `com.madsbuch.atlas`."
+    },
+    {
+      "id": "DEV-3",
+      "text": "Debug builds store preferences and spec rework drafts inside a `dev` subdirectory of their config folder (or `ATLAS_DATA_DIR` when set in debug builds; release builds ignore `ATLAS_DATA_DIR`)."
+    },
+    {
+      "id": "DEV-4",
+      "text": "Development builds render a `DEV` badge in the workspace top bar and title their window `Atlas Dev`."
+    },
+    {
+      "id": "DEV-5",
+      "text": "Release packaging builds the production `Atlas` Fedora RPM (with `webkit2gtk4.1` and `gtk3` package dependencies and incrementing CI release numbers), DEB and AppImage under `com.madsbuch.atlas`, and publishes stable-named packages to a single continuously updated `latest` GitHub Release on pushes to `main`.",
+      "version": 2,
+      "history": [
+        {
+          "version": 1,
+          "text": "Release packaging builds the production `Atlas` RPM (with `webkit2gtk4.1` and `gtk3` package dependencies), DEB and AppImage under `com.madsbuch.atlas`.",
+          "reason": "Specified publishing stable-named Linux packages (including Fedora RPM with incrementing release numbers) to a single continuously updated `latest` GitHub Release."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,394 @@
+{
+  "$schema": "../schema/spec.schema.json",
+  "title": "Design",
+  "summary": "Every color, font, corner radius and bar dimension Atlas draws with, in light and dark.",
+  "order": 4,
+  "description": "Design tokens are decided once here and reflected verbatim in `src/styles/theme.css`. Green means added or healthy, red means removed or broken, amber means modified or needing attention, and purple means moved or done.",
+  "stories": [
+    {
+      "id": "US-DSN-1",
+      "as": "a developer reading diffs and code for hours",
+      "want": "crisp light and dark palettes with consistent semantic colors across files, Git diffs and specs",
+      "soThat": "status and diff signals mean the same thing everywhere in the window",
+      "requirements": [
+        "#DSN-1",
+        "#DSN-2"
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "DSN-1",
+      "text": "Every `color.*` named value defined here is set as a matching `--*` custom property in `src/styles/theme.css` for both light and dark themes."
+    },
+    {
+      "id": "DSN-2",
+      "text": "Font stacks, radii and bar dimensions in `src/styles/theme.css` match `font.body`, `font.mono`, `shape.radius`, `shape.radius-lg`, `bar.top-height`, `bar.rail-width` and `bar.terminal-height`.",
+      "version": 2,
+      "history": [
+        {
+          "version": 1,
+          "text": "Font stacks, radii and bar dimensions in `src/styles/theme.css` match `font.body`, `font.mono`, `shape.radius`, `shape.radius-lg`, `bar.top-height` and `bar.rail-width`.",
+          "reason": "Added `bar.terminal-height` for the built-in bottom terminal dock."
+        }
+      ]
+    }
+  ],
+  "values": [
+    {
+      "id": "color.bg",
+      "type": "color",
+      "value": "#ffffff",
+      "dark": "#0d1117",
+      "description": "Primary surface background."
+    },
+    {
+      "id": "color.bg-subtle",
+      "type": "color",
+      "value": "#f6f8fa",
+      "dark": "#151b23",
+      "description": "Sidebars, headers and cards."
+    },
+    {
+      "id": "color.bg-inset",
+      "type": "color",
+      "value": "#eff2f5",
+      "dark": "#010409",
+      "description": "Recessed wells and code blocks."
+    },
+    {
+      "id": "color.bg-overlay",
+      "type": "color",
+      "value": "#ffffff",
+      "dark": "#1c2128",
+      "description": "Dialogs, popovers and quick-jump palette."
+    },
+    {
+      "id": "color.bg-hover",
+      "type": "color",
+      "value": "#d0d7de52",
+      "dark": "#656c7626",
+      "description": "Row and button hover overlay."
+    },
+    {
+      "id": "color.bg-active",
+      "type": "color",
+      "value": "#d0d7de7a",
+      "dark": "#656c764d",
+      "description": "Pressed or active row overlay."
+    },
+    {
+      "id": "color.border",
+      "type": "color",
+      "value": "#d1d9e0",
+      "dark": "#3d444d",
+      "description": "Primary borders around panels, inputs and buttons."
+    },
+    {
+      "id": "color.border-muted",
+      "type": "color",
+      "value": "#d8dee4b3",
+      "dark": "#3d444db3",
+      "description": "Hairline dividers between rows."
+    },
+    {
+      "id": "color.fg",
+      "type": "color",
+      "value": "#1f2328",
+      "dark": "#f0f6fc",
+      "description": "Primary text."
+    },
+    {
+      "id": "color.fg-muted",
+      "type": "color",
+      "value": "#59636e",
+      "dark": "#9198a1",
+      "description": "Secondary text and metadata."
+    },
+    {
+      "id": "color.fg-subtle",
+      "type": "color",
+      "value": "#818b98",
+      "dark": "#656c76",
+      "description": "Line numbers, placeholders and muted hints."
+    },
+    {
+      "id": "color.fg-on-emphasis",
+      "type": "color",
+      "value": "#ffffff",
+      "description": "Text on filled emphasis backgrounds."
+    },
+    {
+      "id": "color.accent",
+      "type": "color",
+      "value": "#0969da",
+      "dark": "#4493f8",
+      "description": "Links, active selection and focus."
+    },
+    {
+      "id": "color.accent-bg",
+      "type": "color",
+      "value": "#ddf4ff",
+      "dark": "#388bfd26",
+      "description": "Selected row and info callout background."
+    },
+    {
+      "id": "color.accent-emphasis",
+      "type": "color",
+      "value": "#0969da",
+      "dark": "#1f6feb",
+      "description": "Filled accent controls and indicators."
+    },
+    {
+      "id": "color.success",
+      "type": "color",
+      "value": "#1a7f37",
+      "dark": "#3fb950",
+      "description": "Added lines, new items and clean checks."
+    },
+    {
+      "id": "color.success-bg",
+      "type": "color",
+      "value": "#dafbe1",
+      "dark": "#2ea04326",
+      "description": "Soft success background."
+    },
+    {
+      "id": "color.success-emphasis",
+      "type": "color",
+      "value": "#1f883d",
+      "dark": "#238636",
+      "description": "Filled success badges and bars."
+    },
+    {
+      "id": "color.danger",
+      "type": "color",
+      "value": "#d1242f",
+      "dark": "#f85149",
+      "description": "Deleted lines, spec problems and weakened promises."
+    },
+    {
+      "id": "color.danger-bg",
+      "type": "color",
+      "value": "#ffebe9",
+      "dark": "#f851491a",
+      "description": "Soft danger background."
+    },
+    {
+      "id": "color.danger-emphasis",
+      "type": "color",
+      "value": "#cf222e",
+      "dark": "#da3633",
+      "description": "Filled danger badges and bars."
+    },
+    {
+      "id": "color.attention",
+      "type": "color",
+      "value": "#9a6700",
+      "dark": "#d29922",
+      "description": "Modified files, warnings and dirty indicators."
+    },
+    {
+      "id": "color.attention-bg",
+      "type": "color",
+      "value": "#fff8c5",
+      "dark": "#bb800926",
+      "description": "Soft warning and highlight background."
+    },
+    {
+      "id": "color.done",
+      "type": "color",
+      "value": "#8250df",
+      "dark": "#ab7df8",
+      "description": "Moved or renamed entries."
+    },
+    {
+      "id": "color.done-bg",
+      "type": "color",
+      "value": "#fbefff",
+      "dark": "#ab7df826",
+      "description": "Soft background for moved or renamed entries."
+    },
+    {
+      "id": "color.btn-bg",
+      "type": "color",
+      "value": "#f6f8fa",
+      "dark": "#212830",
+      "description": "Standard button fill."
+    },
+    {
+      "id": "color.btn-border",
+      "type": "color",
+      "value": "#d1d9e0",
+      "dark": "#3d444d",
+      "description": "Standard button border."
+    },
+    {
+      "id": "color.btn-primary-bg",
+      "type": "color",
+      "value": "#1f883d",
+      "dark": "#238636",
+      "description": "Primary call-to-action button fill."
+    },
+    {
+      "id": "color.btn-primary-fg",
+      "type": "color",
+      "value": "#ffffff",
+      "description": "Primary call-to-action button label."
+    },
+    {
+      "id": "color.diff-add-bg",
+      "type": "color",
+      "value": "#dafbe1",
+      "dark": "#2ea04326",
+      "description": "Added diff line background."
+    },
+    {
+      "id": "color.diff-add-word",
+      "type": "color",
+      "value": "#aceebb",
+      "dark": "#2ea04366",
+      "description": "Added word highlight inside a diff line."
+    },
+    {
+      "id": "color.diff-add-num",
+      "type": "color",
+      "value": "#ccffd8",
+      "dark": "#3fb9504d",
+      "description": "Added diff line-number column."
+    },
+    {
+      "id": "color.diff-del-bg",
+      "type": "color",
+      "value": "#ffebe9",
+      "dark": "#f851491a",
+      "description": "Deleted diff line background."
+    },
+    {
+      "id": "color.diff-del-word",
+      "type": "color",
+      "value": "#ffcecb",
+      "dark": "#f8514966",
+      "description": "Deleted word highlight inside a diff line."
+    },
+    {
+      "id": "color.diff-del-num",
+      "type": "color",
+      "value": "#ffd7d5",
+      "dark": "#f851494d",
+      "description": "Deleted diff line-number column."
+    },
+    {
+      "id": "color.diff-hunk-bg",
+      "type": "color",
+      "value": "#ddf4ff",
+      "dark": "#388bfd1a",
+      "description": "Diff hunk header background."
+    },
+    {
+      "id": "color.diff-hunk-fg",
+      "type": "color",
+      "value": "#59636e",
+      "dark": "#9198a1",
+      "description": "Diff hunk header text."
+    },
+    {
+      "id": "color.selection-bg",
+      "type": "color",
+      "value": "#0969da33",
+      "dark": "#388bfd4d",
+      "description": "Editor text selection highlight."
+    },
+    {
+      "id": "color.syntax-keyword",
+      "type": "color",
+      "value": "#cf222e",
+      "dark": "#ff7b72",
+      "description": "Language keywords and operators in the code editor."
+    },
+    {
+      "id": "color.syntax-string",
+      "type": "color",
+      "value": "#0a3069",
+      "dark": "#a5d6ff",
+      "description": "String and character literals in the code editor."
+    },
+    {
+      "id": "color.syntax-number",
+      "type": "color",
+      "value": "#0550ae",
+      "dark": "#79c0ff",
+      "description": "Numbers, booleans and constants in the code editor."
+    },
+    {
+      "id": "color.syntax-comment",
+      "type": "color",
+      "value": "#59636e",
+      "dark": "#8b949e",
+      "description": "Comments in the code editor."
+    },
+    {
+      "id": "color.syntax-type",
+      "type": "color",
+      "value": "#953800",
+      "dark": "#ffa657",
+      "description": "Type, module and class names in the code editor."
+    },
+    {
+      "id": "color.syntax-function",
+      "type": "color",
+      "value": "#8250df",
+      "dark": "#d2a8ff",
+      "description": "Function and macro definitions or calls in the code editor."
+    },
+    {
+      "id": "color.syntax-property",
+      "type": "color",
+      "value": "#0550ae",
+      "dark": "#79c0ff",
+      "description": "Object properties, JSON keys and attributes in the code editor."
+    },
+    {
+      "id": "font.body",
+      "type": "font",
+      "value": "-apple-system, BlinkMacSystemFont, \"Segoe UI\", \"Noto Sans\", Roboto, Helvetica, Arial, sans-serif",
+      "description": "UI and prose font stack."
+    },
+    {
+      "id": "font.mono",
+      "type": "font",
+      "value": "ui-monospace, SFMono-Regular, \"SF Mono\", \"JetBrains Mono\", \"Roboto Mono\", Menlo, Consolas, \"Liberation Mono\", monospace",
+      "description": "Code, paths, ids and diffs font stack."
+    },
+    {
+      "id": "shape.radius",
+      "type": "dimension",
+      "value": "8px",
+      "description": "Standard corner radius for controls and cards."
+    },
+    {
+      "id": "shape.radius-lg",
+      "type": "dimension",
+      "value": "12px",
+      "description": "Corner radius for dialogs and modals."
+    },
+    {
+      "id": "bar.top-height",
+      "type": "dimension",
+      "value": "44px",
+      "description": "Height of the workspace header bar."
+    },
+    {
+      "id": "bar.rail-width",
+      "type": "dimension",
+      "value": "60px",
+      "description": "Width of the left primary navigation rail."
+    },
+    {
+      "id": "bar.terminal-height",
+      "type": "dimension",
+      "value": "260px",
+      "description": "Height of the toggleable bottom built-in terminal dock."
+    }
+  ]
+}

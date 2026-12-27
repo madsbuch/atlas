@@ -1,0 +1,79 @@
+{
+  "$schema": "../../schema/spec.schema.json",
+  "title": "Spec browser",
+  "summary": "Read, validate and search a workspace's `.spec` folder in Better GitHub's spec format.",
+  "order": 3,
+  "description": "A repository's `.spec` folder states what its code is meant to do: one JSON file per part of the product, all following `schema/spec.schema.json`. Atlas embeds Better GitHub's complete spec system directly inside the editor.",
+  "stories": [
+    {
+      "id": "US-SPC-1",
+      "as": "someone working in a repository",
+      "want": "to browse and search every part, story, requirement, named value and deprecated decision in `.spec`",
+      "soThat": "I know what the product promises without reverse-engineering the code",
+      "requirements": [
+        "#SPC-1",
+        "#SPC-3",
+        "#SPC-4",
+        "#SPC-5"
+      ]
+    },
+    {
+      "id": "US-SPC-2",
+      "as": "a maintainer keeping a spec healthy",
+      "want": "schema, reference and history errors surfaced clearly, with direct handoff to an in-app agent session to repair or initialize `.spec`",
+      "soThat": "an agent running inside Atlas can author or fix the spec without copying prompts around",
+      "requirements": [
+        "#SPC-2",
+        "#AGT-5"
+      ]
+    },
+    {
+      "id": "US-SPC-3",
+      "as": "a developer checking another branch",
+      "want": "to read the spec from the live working tree or from any local Git branch",
+      "soThat": "I can inspect what another branch specifies without checking it out",
+      "requirements": [
+        "#SPC-6"
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "SPC-1",
+      "text": "Every `.json` file under `.spec` is parsed against the spec item schema as one item whose id is its path without `.spec/` and `.json` (`index.json` is its folder's item); every non-JSON file under `.spec` is recorded as an asset."
+    },
+    {
+      "id": "SPC-2",
+      "text": "Invalid JSON, unknown keys, legacy fields (`code`, `questions`, `status`, deprecation `date`), duplicate ids across stories, requirements and values, mismatched or out-of-order requirement histories, missing figure assets, broken references, Stories resting on deprecated requirements, and invalid or hand-edited shared-part imports are listed as problems while valid items still render."
+    },
+    {
+      "id": "SPC-3",
+      "text": "The outline nests parts as deep as `.spec` folders do, listing imported shared parts under `Shared parts` before `Own parts`, ordered by import or item `order` and then by title."
+    },
+    {
+      "id": "SPC-4",
+      "text": "An item page renders its breadcrumb trail, shared-part badge and groundwork when present, summary, plain-text description with inline named-value previews for backticked value ids, user stories, live requirements with levels and unfoldable version history, folded deprecated entries with their reasons, typed value previews (color swatches, dimension bars, font samples, list chips), figures, bidirectional `related` links, and child parts."
+    },
+    {
+      "id": "SPC-5",
+      "text": "The root spec page offers an index and multi-word search across `all`, `requirements`, `stories`, `values` and `deprecated`, ranking exact id or title matches first, prefix and substring id matches next, current text next and history or deprecation reasons last, with `Enter` opening an exact id match."
+    },
+    {
+      "id": "SPC-6",
+      "text": "The Spec browser reads `.spec` from the live workspace folder by default and lets the user switch to reading `.spec` from `HEAD` or any local Git branch.",
+      "related": [
+        "git"
+      ]
+    },
+    {
+      "id": "SPC-7",
+      "text": "Atlas provides one-click actions to copy a standalone coding-agent prompt to create or improve `.spec` (including the format, schema, current outline and problems) and a standalone consistency-check prompt.",
+      "deprecation": {
+        "reason": "Atlas hosts CLI coding-agent sessions directly in-app with full workspace access, making clipboard-copied standalone spec and consistency prompts redundant.",
+        "replacedBy": [
+          "#AGT-5"
+        ]
+      }
+    }
+  ]
+}

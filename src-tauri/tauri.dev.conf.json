@@ -1,0 +1,16 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Atlas Dev",
+  "identifier": "com.madsbuch.atlas.dev",
+  "app": {
+    "windows": [
+      {
+        "title": "Atlas Dev",
+        "width": 1440,
+        "height": 920,
+        "minWidth": 820,
+        "minHeight": 560
+      }
+    ]
+  }
+}

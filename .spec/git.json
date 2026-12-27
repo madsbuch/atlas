@@ -1,0 +1,94 @@
+{
+  "$schema": "../schema/spec.schema.json",
+  "title": "Git updates",
+  "summary": "Live visualization of working-tree, staged, branch and commit changes as coding agents update the repository.",
+  "order": 2,
+  "description": "When an agent modifies twenty files at once, a plain list of filenames hides where the real change happened. The Git surface watches the repository live, visualizes change volume across folders and files, renders word-level code diffs and semantic spec diffs, and lets you inspect recent commits or compare against another branch.",
+  "stories": [
+    {
+      "id": "US-GIT-1",
+      "as": "a developer watching an agent work",
+      "want": "the Git view to update by itself and show visually which folders and files are changing and by how much",
+      "soThat": "I can follow what the agent is touching in real time",
+      "requirements": [
+        "#GIT-1",
+        "#GIT-2",
+        "#GIT-4",
+        "#GIT-5"
+      ]
+    },
+    {
+      "id": "US-GIT-2",
+      "as": "a developer reviewing a batch of agent edits or commits",
+      "want": "to compare working changes against `HEAD`, the index, a base branch or a recent commit, with `.spec` edits shown by meaning",
+      "soThat": "I review intent and code together",
+      "requirements": [
+        "#GIT-3",
+        "#GIT-6",
+        "#GIT-7",
+        "#GIT-8"
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "GIT-1",
+      "text": "A watcher monitors the workspace and `.git` state and pushes refreshed Git status and active diffs to the UI within `git.watch-debounce` of a filesystem or ref change.",
+      "related": [
+        "#git.watch-debounce"
+      ]
+    },
+    {
+      "id": "GIT-2",
+      "text": "The Git summary header displays the current branch or detached commit hash, upstream ahead and behind counts when configured, the active comparison target, and totals for changed files, added lines and deleted lines."
+    },
+    {
+      "id": "GIT-3",
+      "text": "The Git surface supports comparing working tree and staged changes against `HEAD`, viewing staged and unstaged changes separately, comparing against another local branch, or inspecting a single recent commit."
+    },
+    {
+      "id": "GIT-4",
+      "text": "Changed files are visualized grouped by folder with status badges (`added`, `modified`, `deleted`, `renamed`, `untracked`, `conflicted`), per-file `+` and `-` line counts, and proportional addition/deletion bars."
+    },
+    {
+      "id": "GIT-5",
+      "text": "Opening a changed text file renders its hunks in unified or side-by-side layout with old and new line numbers and word-level emphasis on paired deleted and added lines."
+    },
+    {
+      "id": "GIT-6",
+      "text": "When changes touch `.spec`, the Git surface highlights a semantic spec-changes summary and renders `.spec/*.json` files by item and requirement change by default, with a toggle to view the raw JSON line diff.",
+      "related": [
+        "spec/diff"
+      ]
+    },
+    {
+      "id": "GIT-7",
+      "text": "From any changed file in the Git surface, one action opens that file in the `Files` editor (at the chosen hunk line when clicked from a hunk) or opens a `.spec` item in the `Spec` browser.",
+      "related": [
+        "#FIL-4"
+      ]
+    },
+    {
+      "id": "GIT-8",
+      "text": "The commit timeline shows the latest `git.recent-commits` commits on `HEAD` with short hash, subject, author and relative timestamp, and clicking a commit inspects its changed files and diffs.",
+      "related": [
+        "#git.recent-commits"
+      ]
+    }
+  ],
+  "values": [
+    {
+      "id": "git.watch-debounce",
+      "type": "duration",
+      "value": "250ms",
+      "description": "Pause coalescing filesystem events before refreshing workspace Git state."
+    },
+    {
+      "id": "git.recent-commits",
+      "type": "number",
+      "value": 15,
+      "unit": "commits",
+      "description": "Number of recent commits shown in the Git activity timeline."
+    }
+  ]
+}
