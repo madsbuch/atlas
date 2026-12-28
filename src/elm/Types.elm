@@ -489,6 +489,13 @@ type alias SpecFigure =
     }
 
 
+type alias SpecLightboxState =
+    { figure : SpecFigure
+    , gallery : List SpecFigure
+    , zoom : Int
+    }
+
+
 type alias SpecShared =
     { id : String
     , logo : Maybe String
@@ -938,6 +945,7 @@ type alias Model =
     , specCompareTarget : String
     , specComparison : Maybe SpecDiff
     , specCompareFilter : SpecDiffFilter
+    , specLightbox : Maybe SpecLightboxState
     , reworkForm : ReworkForm
 
     -- Agent sessions & built-in Terminal dock
@@ -1034,6 +1042,10 @@ type Msg
     | SetSpecCompareTarget String
     | RunSpecComparison
     | SetSpecCompareFilter SpecDiffFilter
+    | OpenSpecLightbox SpecFigure (List SpecFigure)
+    | CloseSpecLightbox
+    | StepSpecLightbox Int
+    | SetSpecLightboxZoom Int
       -- Spec Rework
     | ToggleReworkMode Bool
     | RevertReworkItem String

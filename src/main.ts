@@ -442,5 +442,26 @@ window.addEventListener("keydown", (event) => {
     }
   } else if (event.key === "Escape") {
     sendToElm({ tag: "shortcut", ok: true, data: "escape", error: null });
+  } else if (
+    !mod &&
+    !event.altKey &&
+    (event.key === "ArrowLeft" || event.key === "ArrowRight")
+  ) {
+    const target = event.target as HTMLElement | null;
+    const tag = target?.tagName?.toLowerCase() ?? "";
+    const inEditable =
+      tag === "input" ||
+      tag === "textarea" ||
+      tag === "select" ||
+      Boolean(target?.isContentEditable) ||
+      Boolean(target?.closest(".cm-editor, .xterm, atlas-editor"));
+    if (!inEditable) {
+      sendToElm({
+        tag: "shortcut",
+        ok: true,
+        data: event.key === "ArrowLeft" ? "arrowLeft" : "arrowRight",
+        error: null,
+      });
+    }
   }
 });

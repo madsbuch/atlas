@@ -59,6 +59,7 @@ viewSpecSurface model =
                                 , viewSpecMainReader model spec
                                 ]
         , viewReworkReviewModal model
+        , viewSpecLightboxModal model
         ]
 
 
@@ -737,6 +738,9 @@ viewNodeBody model spec valuesDict node =
 
                 figuresById =
                     collectAllIdentifiedFigures spec
+
+                partImageGallery =
+                    List.filter (\f -> mediaKindForPath f.src == "image" && Dict.member f.src spec.assets) liveFigs
             in
             div []
                 [ case item.description of
@@ -779,7 +783,7 @@ viewNodeBody model spec valuesDict node =
 
                   else
                     text ""
-                , viewPartDependencyFlow model spec valuesDict figuresById node.id liveReqs
+                , viewPartDependencyFlow model spec valuesDict figuresById partImageGallery node.id liveReqs
                 , if not (List.isEmpty liveStories) || spec.reworkActive then
                     div [ class "spec-section" ]
                         [ div [ class "spec-section-header" ]
@@ -839,7 +843,7 @@ viewNodeBody model spec valuesDict node =
                               else
                                 text ""
                             ]
-                        , div [] (List.map (viewFigureCard model spec node.id) liveFigs)
+                        , div [] (List.map (viewFigureCard model spec partImageGallery node.id) liveFigs)
                         ]
 
                   else
@@ -860,7 +864,7 @@ viewNodeBody model spec valuesDict node =
                                 (List.map (viewStoryCard model spec node.id) depStories
                                     ++ List.map (viewRequirementCard model spec valuesDict figuresById node.id) depReqs
                                     ++ List.map (viewValueCard model spec node.id) depVals
-                                    ++ List.map (viewFigureCard model spec node.id) depFigs
+                                    ++ List.map (viewFigureCard model spec [] node.id) depFigs
                                 )
 
                           else
@@ -903,6 +907,11 @@ viewBoardSection model spec itemId liveFigs liveVals =
 
         orderedFigs =
             orderFiguresForBoard localFigIds liveFigs
+
+        boardImageGallery =
+            orderedFigs
+                |> List.map Tuple.second
+                |> List.filter (\f -> mediaKindForPath f.src == "image" && Dict.member f.src spec.assets)
     in
     div [ class "spec-section" ]
         [ div [ class "spec-section-header" ]
@@ -935,7 +944,7 @@ viewBoardSection model spec itemId liveFigs liveVals =
           else
             div [ class "spec-board-grid" ]
                 (List.map (viewBoardValueTile model spec itemId) visualVals
-                    ++ List.indexedMap (viewBoardFigureTile model spec itemId hasSequencedPanels) orderedFigs
+                    ++ List.indexedMap (viewBoardFigureTile model spec boardImageGallery itemId hasSequencedPanels) orderedFigs
                 )
         ]
 
@@ -1059,8 +1068,8 @@ viewBoardValueTile model spec itemId val =
         ]
 
 
-viewBoardFigureTile : Model -> LoadedSpec -> String -> Bool -> Int -> ( Maybe Int, SpecFigure ) -> Html Msg
-viewBoardFigureTile model spec itemId _ _ ( stageOpt, fig ) =
+viewBoardFigureTile : Model -> LoadedSpec -> List SpecFigure -> String -> Bool -> Int -> ( Maybe Int, SpecFigure ) -> Html Msg
+viewBoardFigureTile model spec gallery itemId _ _ ( stageOpt, fig ) =
     let
         isHi =
             fig.id /= Nothing && model.highlightedEntryId == fig.id
@@ -1108,7 +1117,7 @@ viewBoardFigureTile model spec itemId _ _ ( stageOpt, fig ) =
               else
                 text ""
             ]
-        , viewMediaElement spec "spec-board-media" fig
+        , viewMediaElement spec gallery "spec-board-media" fig
         , case fig.caption of
             Just cap ->
                 div [ style "font-size" "12.5px", style "color" "var(--fg)" ] [ text cap ]
@@ -1134,8 +1143,8 @@ viewBoardFigureTile model spec itemId _ _ ( stageOpt, fig ) =
         ]
 
 
-viewPartDependencyFlow : Model -> LoadedSpec -> Dict String SpecValue -> Dict String SpecFigure -> String -> List SpecRequirement -> Html Msg
-viewPartDependencyFlow model spec valuesDict figuresById _ liveReqs =
+viewPartDependencyFlow : Model -> LoadedSpec -> Dict String SpecValue -> Dict String SpecFigure -> List SpecFigure -> String -> List SpecRequirement -> Html Msg
+viewPartDependencyFlow model spec valuesDict figuresById partGallery _ liveReqs =
     let
         localReqIds =
             liveReqs |> List.map .id |> Set.fromList
@@ -1195,6 +1204,21 @@ viewPartDependencyFlow model spec valuesDict figuresById _ liveReqs =
 
             hasAnyStoryboardMedia =
                 List.any (\r -> not (List.isEmpty (linkedFiguresForRequirement spec figuresById r))) participating
+
+            flowImageGallery =
+                let
+                    fromFlow =
+                        stages
+                            |> List.concatMap Tuple.second
+                            |> List.concatMap (linkedFiguresForRequirement spec figuresById)
+                            |> List.filter (\f -> mediaKindForPath f.src == "image" && Dict.member f.src spec.assets)
+                            |> dedupeFiguresBySrc
+                in
+                if List.isEmpty fromFlow then
+                    partGallery
+
+                else
+                    fromFlow
         in
         div [ class "spec-section" ]
             [ div [ class "spec-section-header" ]
@@ -1223,6 +1247,7 @@ viewPartDependencyFlow model spec valuesDict figuresById _ liveReqs =
                                                         model
                                                         spec
                                                         valuesDict
+                                                        flowImageGallery
                                                         (linkedFiguresForRequirement spec figuresById req)
                                                         (inPartDepsOf req)
                                                         (externalDepsOf req)
@@ -1242,8 +1267,8 @@ viewPartDependencyFlow model spec valuesDict figuresById _ liveReqs =
             ]
 
 
-viewFlowBeatCard : Model -> LoadedSpec -> Dict String SpecValue -> List SpecFigure -> List String -> List String -> SpecRequirement -> Html Msg
-viewFlowBeatCard model spec valuesDict linkedFigs localDeps extDeps req =
+viewFlowBeatCard : Model -> LoadedSpec -> Dict String SpecValue -> List SpecFigure -> List SpecFigure -> List String -> List String -> SpecRequirement -> Html Msg
+viewFlowBeatCard model spec valuesDict gallery linkedFigs localDeps extDeps req =
     let
         isHi =
             model.highlightedEntryId == Just req.id
@@ -1261,7 +1286,7 @@ viewFlowBeatCard model spec valuesDict linkedFigs localDeps extDeps req =
         ]
         ([ case List.head linkedFigs of
             Just fig ->
-                viewMediaElement spec "spec-flow-thumb" fig
+                viewMediaElement spec gallery "spec-flow-thumb" fig
 
             Nothing ->
                 text ""
@@ -1727,8 +1752,8 @@ mediaKindForPath path =
         "image"
 
 
-viewMediaElement : LoadedSpec -> String -> SpecFigure -> Html msg
-viewMediaElement spec mediaClass fig =
+viewMediaElement : LoadedSpec -> List SpecFigure -> String -> SpecFigure -> Html Msg
+viewMediaElement spec gallery mediaClass fig =
     case Dict.get fig.src spec.assets of
         Just dataUrl ->
             case mediaKindForPath fig.src of
@@ -1751,22 +1776,30 @@ viewMediaElement spec mediaClass fig =
                         []
 
                 _ ->
-                    img
-                        [ src dataUrl
-                        , alt (Maybe.withDefault fig.src fig.alt)
-                        , class mediaClass
-                        , style "max-width" "100%"
-                        , style "border-radius" "6px"
+                    button
+                        [ type_ "button"
+                        , class "spec-figure-zoomable"
+                        , onClick (OpenSpecLightbox fig gallery)
+                        , title "Click to view full screen"
                         ]
-                        []
+                        [ img
+                            [ src dataUrl
+                            , alt (Maybe.withDefault fig.src fig.alt)
+                            , class mediaClass
+                            , style "max-width" "100%"
+                            , style "border-radius" "6px"
+                            ]
+                            []
+                        , span [ class "spec-figure-zoom-badge" ] [ text "⤢ Full screen" ]
+                        ]
 
         Nothing ->
             div [ class "mono", style "color" "var(--fg-muted)", style "font-size" "12px", style "padding" "8px", style "background" "var(--bg-inset)", style "border-radius" "6px" ]
                 [ text ("Asset (" ++ mediaKindForPath fig.src ++ "): .spec/" ++ fig.src) ]
 
 
-viewFigureCard : Model -> LoadedSpec -> String -> SpecFigure -> Html Msg
-viewFigureCard model spec itemId fig =
+viewFigureCard : Model -> LoadedSpec -> List SpecFigure -> String -> SpecFigure -> Html Msg
+viewFigureCard model spec gallery itemId fig =
     let
         isHi =
             fig.id /= Nothing && model.highlightedEntryId == fig.id
@@ -1816,7 +1849,7 @@ viewFigureCard model spec itemId fig =
               else
                 text ""
             ]
-        , viewMediaElement spec "" fig
+        , viewMediaElement spec gallery "" fig
         , case fig.caption of
             Just cap ->
                 div [ style "margin-top" "6px", style "font-size" "12.5px", style "color" "var(--fg-muted)" ] [ text cap ]
@@ -2610,6 +2643,196 @@ viewReworkReviewModal model =
                         )
                     ]
                 ]
+
+        _ ->
+            text ""
+
+
+viewSpecLightboxModal : Model -> Html Msg
+viewSpecLightboxModal model =
+    case ( model.specLightbox, model.loadedSpec ) of
+        ( Just lb, Just spec ) ->
+            let
+                fig =
+                    lb.figure
+
+                total =
+                    List.length lb.gallery
+
+                curPos =
+                    lb.gallery
+                        |> List.indexedMap Tuple.pair
+                        |> List.filter (\( _, g ) -> g.src == fig.src && g.id == fig.id)
+                        |> List.head
+                        |> Maybe.map (\( idx, _ ) -> idx + 1)
+                        |> Maybe.withDefault 1
+
+                relKeys =
+                    case fig.id of
+                        Just fid ->
+                            Dict.get ("#" ++ fid) spec.relations |> Maybe.withDefault fig.related
+
+                        Nothing ->
+                            fig.related
+
+                stopClick msg =
+                    Html.Events.stopPropagationOn "click" (Decode.succeed ( msg, True ))
+
+                stepZoomDown =
+                    if lb.zoom == 0 then
+                        75
+
+                    else if lb.zoom <= 50 then
+                        50
+
+                    else
+                        lb.zoom - 25
+
+                stepZoomUp =
+                    if lb.zoom == 0 then
+                        150
+
+                    else
+                        Basics.min 400 (lb.zoom + 50)
+            in
+            case Dict.get fig.src spec.assets of
+                Nothing ->
+                    text ""
+
+                Just dataUrl ->
+                    div [ class "spec-lightbox-backdrop", onClick CloseSpecLightbox ]
+                        [ div [ class "spec-lightbox-topbar", stopClick (SetSpecLightboxZoom lb.zoom) ]
+                            [ div [ style "display" "flex", style "align-items" "center", style "gap" "8px", style "flex-wrap" "wrap" ]
+                                [ case fig.id of
+                                    Just fid ->
+                                        span [ class "entry-id", style "font-size" "13px" ] [ text fid ]
+
+                                    Nothing ->
+                                        text ""
+                                , span [ class "mono", style "font-size" "12px", style "opacity" "0.8" ] [ text (".spec/" ++ fig.src) ]
+                                , if total > 1 then
+                                    span [ class "badge" ]
+                                        [ text (String.fromInt curPos ++ " / " ++ String.fromInt total ++ " (← / →)") ]
+
+                                  else
+                                    text ""
+                                ]
+                            , div [ style "display" "flex", style "align-items" "center", style "gap" "6px", style "flex-wrap" "wrap" ]
+                                [ button
+                                    [ class
+                                        ("btn btn-sm"
+                                            ++ (if lb.zoom == 0 then
+                                                    " btn-active"
+
+                                                else
+                                                    ""
+                                               )
+                                        )
+                                    , onClick (SetSpecLightboxZoom 0)
+                                    ]
+                                    [ text "Fit" ]
+                                , button
+                                    [ class
+                                        ("btn btn-sm"
+                                            ++ (if lb.zoom == 100 then
+                                                    " btn-active"
+
+                                                else
+                                                    ""
+                                               )
+                                        )
+                                    , onClick (SetSpecLightboxZoom 100)
+                                    ]
+                                    [ text "100%" ]
+                                , button [ class "btn btn-sm", onClick (SetSpecLightboxZoom stepZoomDown), title "Zoom out" ] [ text "−" ]
+                                , if lb.zoom > 0 then
+                                    span [ class "mono", style "font-size" "11.5px", style "min-width" "40px", style "text-align" "center" ]
+                                        [ text (String.fromInt lb.zoom ++ "%") ]
+
+                                  else
+                                    text ""
+                                , button [ class "btn btn-sm", onClick (SetSpecLightboxZoom stepZoomUp), title "Zoom in" ] [ text "+" ]
+                                , if spec.source == "working" then
+                                    button [ class "btn btn-sm", onClick (OpenFile (".spec/" ++ fig.src) 1) ]
+                                        [ text "Open file" ]
+
+                                  else
+                                    text ""
+                                , button [ class "btn btn-sm btn-primary", onClick CloseSpecLightbox ]
+                                    [ text "Close (Esc)" ]
+                                ]
+                            ]
+                        , div [ class "spec-lightbox-stage" ]
+                            [ if total > 1 then
+                                button
+                                    [ class "spec-lightbox-nav prev"
+                                    , stopClick (StepSpecLightbox -1)
+                                    , title "Previous image (←)"
+                                    ]
+                                    [ text "‹" ]
+
+                              else
+                                text ""
+                            , if lb.zoom == 0 then
+                                img
+                                    [ src dataUrl
+                                    , alt (Maybe.withDefault fig.src fig.alt)
+                                    , class "spec-lightbox-img-fit"
+                                    , stopClick (SetSpecLightboxZoom 150)
+                                    , title "Click to zoom in"
+                                    ]
+                                    []
+
+                              else
+                                img
+                                    [ src dataUrl
+                                    , alt (Maybe.withDefault fig.src fig.alt)
+                                    , class "spec-lightbox-img-zoomed"
+                                    , style "width" (String.fromInt lb.zoom ++ "%")
+                                    , stopClick (SetSpecLightboxZoom 0)
+                                    , title "Click to fit to screen"
+                                    ]
+                                    []
+                            , if total > 1 then
+                                button
+                                    [ class "spec-lightbox-nav next"
+                                    , stopClick (StepSpecLightbox 1)
+                                    , title "Next image (→)"
+                                    ]
+                                    [ text "›" ]
+
+                              else
+                                text ""
+                            ]
+                        , div [ class "spec-lightbox-footer", stopClick (SetSpecLightboxZoom lb.zoom) ]
+                            [ div [ style "flex" "1", style "min-width" "200px" ]
+                                [ text
+                                    (case fig.caption of
+                                        Just cap ->
+                                            cap
+
+                                        Nothing ->
+                                            Maybe.withDefault (".spec/" ++ fig.src) fig.alt
+                                    )
+                                ]
+                            , div [ style "display" "flex", style "gap" "6px", style "flex-wrap" "wrap", style "align-items" "center" ]
+                                ((if List.isEmpty fig.dependsOn then
+                                    []
+
+                                  else
+                                    span [ style "font-size" "11.5px", style "opacity" "0.75" ] [ text "After:" ]
+                                        :: List.map (viewRefChip spec) fig.dependsOn
+                                 )
+                                    ++ (if List.isEmpty relKeys then
+                                            []
+
+                                        else
+                                            span [ style "font-size" "11.5px", style "opacity" "0.75", style "margin-left" "6px" ] [ text "Touches:" ]
+                                                :: List.map (viewRefChip spec) relKeys
+                                       )
+                                )
+                            ]
+                        ]
 
         _ ->
             text ""

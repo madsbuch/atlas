@@ -83,6 +83,7 @@ init flags =
       , specCompareTarget = "working"
       , specComparison = Nothing
       , specCompareFilter = DiffFilterAll
+      , specLightbox = Nothing
       , reworkForm = NoReworkForm
       , agentClis = []
       , ptySessions = []
@@ -270,7 +271,7 @@ update msg model =
                     ( model, Cmd.none )
 
         OpenFile path jumpLine ->
-            openFileCmd { model | quickJumpOpen = False, surface = FilesSurface } path jumpLine
+            openFileCmd { model | quickJumpOpen = False, surface = FilesSurface, specLightbox = Nothing } path jumpLine
 
         ToggleNewFileForm open ->
             ( { model | newFileOpen = open, newFilePathInput = "" }, Cmd.none )
@@ -516,7 +517,7 @@ update msg model =
             )
 
         SetSpecSource src ->
-            ( { model | specSource = src, reworkForm = NoReworkForm }
+            ( { model | specSource = src, reworkForm = NoReworkForm, specLightbox = Nothing }
             , case model.workspace of
                 Just ws ->
                     cmdLoadSpec ws.path src
@@ -543,6 +544,7 @@ update msg model =
                 , selectedSpecNode = nodeId
                 , highlightedEntryId = entryOpt
                 , reworkForm = NoReworkForm
+                , specLightbox = Nothing
               }
             , Cmd.none
             )
@@ -608,6 +610,62 @@ update msg model =
 
         SetSpecCompareFilter filt ->
             ( { model | specCompareFilter = filt }, Cmd.none )
+
+        OpenSpecLightbox fig gallery ->
+            let
+                effectiveGallery =
+                    if List.isEmpty gallery then
+                        [ fig ]
+
+                    else
+                        gallery
+            in
+            ( { model | specLightbox = Just { figure = fig, gallery = effectiveGallery, zoom = 0 } }, Cmd.none )
+
+        CloseSpecLightbox ->
+            ( { model | specLightbox = Nothing }, Cmd.none )
+
+        StepSpecLightbox delta ->
+            case model.specLightbox of
+                Nothing ->
+                    ( model, Cmd.none )
+
+                Just lb ->
+                    let
+                        total =
+                            List.length lb.gallery
+                    in
+                    if total <= 1 then
+                        ( model, Cmd.none )
+
+                    else
+                        let
+                            curIdx =
+                                lb.gallery
+                                    |> List.indexedMap Tuple.pair
+                                    |> List.filter (\( _, g ) -> g.src == lb.figure.src && g.id == lb.figure.id)
+                                    |> List.head
+                                    |> Maybe.map Tuple.first
+                                    |> Maybe.withDefault 0
+
+                            nextIdx =
+                                modBy total (curIdx + delta + total)
+
+                            nextFig =
+                                lb.gallery
+                                    |> List.drop nextIdx
+                                    |> List.head
+                                    |> Maybe.withDefault lb.figure
+                        in
+                        ( { model | specLightbox = Just { lb | figure = nextFig } }, Cmd.none )
+
+        SetSpecLightboxZoom z ->
+            case model.specLightbox of
+                Nothing ->
+                    ( model, Cmd.none )
+
+                Just lb ->
+                    ( { model | specLightbox = Just { lb | zoom = Basics.max 0 (Basics.min 400 z) } }, Cmd.none )
 
         ToggleReworkMode active ->
             ( { model | reworkForm = NoReworkForm }
@@ -1884,7 +1942,10 @@ handleShortcut action model =
             update RefreshWorkspace model
 
         "escape" ->
-            if model.commandPaletteOpen then
+            if model.specLightbox /= Nothing then
+                ( { model | specLightbox = Nothing }, Cmd.none )
+
+            else if model.commandPaletteOpen then
                 ( { model | commandPaletteOpen = False }, Cmd.none )
 
             else if model.extWebview /= Nothing then
@@ -1906,6 +1967,20 @@ handleShortcut action model =
 
                     _ ->
                         ( model, Cmd.none )
+
+        "arrowLeft" ->
+            if model.specLightbox /= Nothing then
+                update (StepSpecLightbox -1) model
+
+            else
+                ( model, Cmd.none )
+
+        "arrowRight" ->
+            if model.specLightbox /= Nothing then
+                update (StepSpecLightbox 1) model
+
+            else
+                ( model, Cmd.none )
 
         _ ->
             ( model, Cmd.none )
