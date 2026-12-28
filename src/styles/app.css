@@ -1571,6 +1571,110 @@ atlas-editor .cm-git-deleted {
   background: var(--bg-inset);
 }
 
+atlas-audio,
+atlas-video {
+  display: block;
+  width: 100%;
+}
+
+.atlas-audio-player {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 38px;
+  padding: 5px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--border-muted);
+  background: var(--bg-inset);
+}
+
+.atlas-audio-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--fg);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.atlas-audio-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.atlas-audio-wave {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 1;
+  min-width: 60px;
+  height: 24px;
+  padding: 2px 0;
+  cursor: pointer;
+  user-select: none;
+  touch-action: none;
+}
+
+.atlas-audio-wave:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.atlas-audio-bar {
+  flex: 1 1 2px;
+  min-width: 2px;
+  min-height: 3px;
+  border-radius: 2px;
+  background: var(--border);
+  transition: background 0.08s ease;
+}
+
+.atlas-audio-bar.played {
+  background: var(--accent);
+}
+
+.atlas-audio-time {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--fg-muted);
+  white-space: nowrap;
+}
+
+.atlas-audio-native {
+  display: block;
+  width: 100%;
+  height: 36px;
+}
+
+.atlas-audio-status {
+  padding: 7px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-muted);
+  background: var(--bg-inset);
+  color: var(--fg-muted);
+  font-size: 11.5px;
+}
+
+.atlas-audio-error {
+  padding: 7px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-muted);
+  background: var(--bg-inset);
+  color: var(--danger);
+  font-size: 11.5px;
+}
+
 .spec-flow-stages {
   display: flex;
   align-items: stretch;

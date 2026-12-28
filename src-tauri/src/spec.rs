@@ -2217,41 +2217,85 @@ fn visit_counts(spec: &BuiltSpec, node_id: &str, count_self: bool, counts: &mut 
     }
 }
 
+fn sniff_media_mime(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Some("image/png");
+    }
+    if bytes.starts_with(b"\xff\xd8\xff") {
+        return Some("image/jpeg");
+    }
+    if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        return Some("image/gif");
+    }
+    if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
+        return Some("image/webp");
+    }
+    if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WAVE") {
+        return Some("audio/wav");
+    }
+    if bytes.starts_with(b"OggS") {
+        return Some("audio/ogg");
+    }
+    if bytes.starts_with(b"fLaC") {
+        return Some("audio/flac");
+    }
+    if bytes.starts_with(b"ID3")
+        || (bytes.first() == Some(&0xFF)
+            && bytes.get(1).is_some_and(|b| (b & 0xE0) == 0xE0))
+    {
+        return Some("audio/mpeg");
+    }
+    if bytes.starts_with(b"\x1a\x45\xdf\xa3") {
+        return Some("video/webm");
+    }
+    if bytes.get(4..8) == Some(b"ftyp") && bytes.get(8..12) == Some(b"M4A ") {
+        return Some("audio/mp4");
+    }
+    None
+}
+
 // Spec: charter.SPC-29
 fn media_data_url(rel_path: &str, bytes: &[u8]) -> Option<String> {
     let lower = rel_path.to_ascii_lowercase();
-    let (mime, max_bytes) = if lower.ends_with(".png") {
-        ("image/png", 5_000_000)
+    let (ext_mime, max_bytes) = if lower.ends_with(".png") {
+        ("image/png", 10_000_000)
     } else if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
-        ("image/jpeg", 5_000_000)
+        ("image/jpeg", 10_000_000)
     } else if lower.ends_with(".gif") {
-        ("image/gif", 5_000_000)
+        ("image/gif", 10_000_000)
     } else if lower.ends_with(".webp") {
-        ("image/webp", 5_000_000)
+        ("image/webp", 10_000_000)
     } else if lower.ends_with(".avif") {
-        ("image/avif", 5_000_000)
+        ("image/avif", 10_000_000)
     } else if lower.ends_with(".svg") {
         ("image/svg+xml", 5_000_000)
     } else if lower.ends_with(".mp3") {
-        ("audio/mpeg", 15_000_000)
-    } else if lower.ends_with(".ogg") {
-        ("audio/ogg", 15_000_000)
+        ("audio/mpeg", 50_000_000)
+    } else if lower.ends_with(".ogg") || lower.ends_with(".opus") {
+        ("audio/ogg", 50_000_000)
     } else if lower.ends_with(".wav") {
-        ("audio/wav", 15_000_000)
+        ("audio/wav", 50_000_000)
     } else if lower.ends_with(".m4a") {
-        ("audio/mp4", 15_000_000)
+        ("audio/mp4", 50_000_000)
+    } else if lower.ends_with(".aac") {
+        ("audio/aac", 50_000_000)
     } else if lower.ends_with(".flac") {
-        ("audio/flac", 15_000_000)
+        ("audio/flac", 50_000_000)
     } else if lower.ends_with(".mp4") {
-        ("video/mp4", 15_000_000)
+        ("video/mp4", 50_000_000)
     } else if lower.ends_with(".webm") {
-        ("video/webm", 15_000_000)
+        ("video/webm", 50_000_000)
     } else {
         return None;
     };
     if bytes.len() > max_bytes {
         return None;
     }
+    let mime = if ext_mime == "image/svg+xml" {
+        ext_mime
+    } else {
+        sniff_media_mime(bytes).unwrap_or(ext_mime)
+    };
     let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
     Some(format!("data:{mime};base64,{encoded}"))
 }
@@ -2722,5 +2766,28 @@ mod tests {
                 .effective_version(),
             2
         );
+    }
+
+    // Spec: charter.SPC-29
+    #[test]
+    fn sniffs_audio_and_image_mime_types_for_figure_data_urls() {
+        let wav_bytes = b"RIFF\x24\x00\x00\x00WAVEfmt ";
+        let wav_url = media_data_url("assets/alpine-wind.mp3", wav_bytes).unwrap();
+        assert!(
+            wav_url.starts_with("data:audio/wav;base64,"),
+            "expected WAV magic bytes to override mismatched .mp3 extension: {wav_url}"
+        );
+
+        let ogg_url = media_data_url("assets/cue.ogg", b"OggS\x00\x02").unwrap();
+        assert!(ogg_url.starts_with("data:audio/ogg;base64,"));
+
+        let flac_url = media_data_url("assets/cue.wav", b"fLaC\x00\x00\x00\x22").unwrap();
+        assert!(flac_url.starts_with("data:audio/flac;base64,"));
+
+        let mp3_url = media_data_url("assets/cue.wav", b"ID3\x04\x00\x00").unwrap();
+        assert!(mp3_url.starts_with("data:audio/mpeg;base64,"));
+
+        let m4a_url = media_data_url("assets/cue.mp3", b"\x00\x00\x00\x20ftypM4A ").unwrap();
+        assert!(m4a_url.starts_with("data:audio/mp4;base64,"));
     }
 }

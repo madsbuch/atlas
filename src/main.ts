@@ -8,6 +8,7 @@ import "./styles/app.css";
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { registerAtlasAudio } from "./audio";
 import { handleDemoCommand, onDemoExtEvents, onDemoPtyEvents } from "./demo";
 import {
   applyExternalEditsToOpenEditor,
@@ -74,6 +75,7 @@ const EXTENSION_THEME_VARS = [
 registerAtlasResizers();
 registerAtlasEditor();
 registerAtlasTerminal();
+registerAtlasAudio();
 
 let activeThemeChoice = "system";
 const contributedThemes = new Map<string, ExtensionThemeRecord>();

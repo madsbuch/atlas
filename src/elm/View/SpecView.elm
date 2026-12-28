@@ -1739,8 +1739,10 @@ mediaKindForPath path =
     if
         String.endsWith ".mp3" low
             || String.endsWith ".ogg" low
+            || String.endsWith ".opus" low
             || String.endsWith ".wav" low
             || String.endsWith ".m4a" low
+            || String.endsWith ".aac" low
             || String.endsWith ".flac" low
     then
         "audio"
@@ -1758,20 +1760,17 @@ viewMediaElement spec gallery mediaClass fig =
         Just dataUrl ->
             case mediaKindForPath fig.src of
                 "audio" ->
-                    audio
-                        [ src dataUrl
-                        , controls True
-                        , style "width" "100%"
+                    node "atlas-audio"
+                        [ attribute "data-src" dataUrl
+                        , attribute "data-label" fig.src
                         ]
                         []
 
                 "video" ->
-                    video
-                        [ src dataUrl
-                        , controls True
-                        , class mediaClass
-                        , style "max-width" "100%"
-                        , style "border-radius" "6px"
+                    node "atlas-video"
+                        [ attribute "data-src" dataUrl
+                        , attribute "data-label" fig.src
+                        , attribute "data-class" mediaClass
                         ]
                         []
 

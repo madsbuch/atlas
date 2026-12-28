@@ -11,6 +11,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { z } from "zod";
+import { parseDataUrlBytes, tryDecodePcmWav } from "../src/audio";
 
 const ROOT = join(import.meta.dir, "..");
 const SPEC_DIR = join(ROOT, ".spec");
@@ -470,6 +471,7 @@ describe("Atlas .spec conformance", () => {
     ) as {
       productName: string;
       identifier: string;
+      app?: { security?: { csp?: Record<string, string> } };
       bundle?: { linux?: { rpm?: { depends?: string[] } } };
     };
     const tauriDevConf = JSON.parse(
@@ -483,6 +485,8 @@ describe("Atlas .spec conformance", () => {
     expect(tauriScript.includes(`DEV_SUFFIX = "${devSuffix}"`)).toBe(true);
     expect(tauriProdConf.productName).toBe("Atlas");
     expect(tauriProdConf.identifier).toBe("com.madsbuch.atlas");
+    expect(tauriProdConf.app?.security?.csp?.["media-src"]).toContain("data:");
+    expect(tauriProdConf.app?.security?.csp?.["media-src"]).toContain("blob:");
     expect(tauriProdConf.bundle?.linux?.rpm?.depends).toEqual(["webkit2gtk4.1", "gtk3"]);
     expect(tauriDevConf.productName).toBe("Atlas Dev");
     expect(tauriDevConf.identifier).toBe(`com.madsbuch.atlas${devSuffix}`);
@@ -537,6 +541,50 @@ describe("Atlas .spec conformance", () => {
     });
     expect(sample.layout).toBe("board");
     expect(sample.figures?.length).toBe(2);
+
+    // Verify base64 data-URL decoding and pure-TS RIFF/WAVE PCM decoding for `<atlas-audio>`.
+    const wavBytes = new Uint8Array(44 + 8);
+    const view = new DataView(wavBytes.buffer);
+    wavBytes.set([0x52, 0x49, 0x46, 0x46], 0); // "RIFF"
+    view.setUint32(4, 36 + 8, true);
+    wavBytes.set([0x57, 0x41, 0x56, 0x45], 8); // "WAVE"
+    wavBytes.set([0x66, 0x6d, 0x74, 0x20], 12); // "fmt "
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true); // PCM
+    view.setUint16(22, 1, true); // mono
+    view.setUint32(24, 44100, true);
+    view.setUint32(28, 88200, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    wavBytes.set([0x64, 0x61, 0x74, 0x61], 36); // "data"
+    view.setUint32(40, 8, true);
+    view.setInt16(44, 16384, true);
+    view.setInt16(46, -16384, true);
+    view.setInt16(48, 8192, true);
+    view.setInt16(50, -8192, true);
+
+    const b64 = Buffer.from(wavBytes).toString("base64");
+    const parsed = parseDataUrlBytes(`data:audio/wav;base64,${b64}`);
+    expect(parsed?.mime).toBe("audio/wav");
+    expect(parsed?.bytes.byteLength).toBe(52);
+
+    const fakeCtx = {
+      createBuffer(channels: number, length: number, sampleRate: number) {
+        const chData = Array.from({ length: channels }, () => new Float32Array(length));
+        return {
+          numberOfChannels: channels,
+          length,
+          sampleRate,
+          duration: length / sampleRate,
+          getChannelData: (c: number) => chData[c] ?? new Float32Array(0),
+        } as unknown as AudioBuffer;
+      },
+    };
+    const decoded = tryDecodePcmWav(fakeCtx, parsed!.buffer);
+    expect(decoded?.sampleRate).toBe(44100);
+    expect(decoded?.length).toBe(4);
+    expect(decoded?.getChannelData(0)[0]).toBeCloseTo(0.5, 4);
+    expect(decoded?.getChannelData(0)[1]).toBeCloseTo(-0.5, 4);
   });
 
   it("verifies every Spec: citation across Rust, Elm, TypeScript, scripts, workflows, and CSS names a live non-waived requirement", () => {
