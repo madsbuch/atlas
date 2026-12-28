@@ -935,6 +935,7 @@ type alias Model =
     , loadedSpec : Maybe LoadedSpec
     , specSource : String
     , specSubView : SpecSubView
+    , specOutlineOpen : Bool
     , selectedSpecNode : String
     , highlightedEntryId : Maybe String
     , specSearchQuery : String
@@ -1032,6 +1033,7 @@ type Msg
       -- Spec
     | SetSpecSource String
     | SetSpecSubView SpecSubView
+    | ToggleSpecOutline
     | SelectSpecNode String (Maybe String)
     | UpdateSpecSearch String
     | SubmitSpecSearch

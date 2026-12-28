@@ -73,6 +73,7 @@ init flags =
       , loadedSpec = Nothing
       , specSource = "working"
       , specSubView = SpecBrowseView
+      , specOutlineOpen = True
       , selectedSpecNode = ""
       , highlightedEntryId = Nothing
       , specSearchQuery = ""
@@ -537,6 +538,9 @@ update msg model =
                             Cmd.none
             in
             ( { model | specSubView = sub }, cmd )
+
+        ToggleSpecOutline ->
+            ( { model | specOutlineOpen = not model.specOutlineOpen }, Cmd.none )
 
         SelectSpecNode nodeId entryOpt ->
             ( { model

@@ -54,10 +54,15 @@ viewSpecSurface model =
 
                         else
                             div [ class "split-pane", style "flex" "1" ]
-                                [ viewSpecOutlineSidebar model spec
-                                , node "atlas-pane-resizer" [ attribute "axis" "x" ] []
-                                , viewSpecMainReader model spec
-                                ]
+                                (if model.specOutlineOpen then
+                                    [ viewSpecOutlineSidebar model spec
+                                    , node "atlas-pane-resizer" [ attribute "axis" "x" ] []
+                                    , viewSpecMainReader model spec
+                                    ]
+
+                                 else
+                                    [ viewSpecMainReader model spec ]
+                                )
         , viewReworkReviewModal model
         , viewSpecLightboxModal model
         ]
@@ -100,6 +105,31 @@ viewSpecTopBar model branches =
                 , onClick (SetSpecSubView SpecCompareView)
                 ]
                 [ text "Compare Specs" ]
+            , if model.specSubView == SpecBrowseView && (model.loadedSpec |> Maybe.map .hasSpec |> Maybe.withDefault False) then
+                button
+                    [ class
+                        ("btn btn-sm"
+                            ++ (if not model.specOutlineOpen then
+                                    " btn-active"
+
+                                else
+                                    ""
+                               )
+                        )
+                    , onClick ToggleSpecOutline
+                    , title "Toggle the left specification outline sidebar for full-window reading"
+                    ]
+                    [ text
+                        (if model.specOutlineOpen then
+                            "Hide outline"
+
+                         else
+                            "Show outline"
+                        )
+                    ]
+
+              else
+                text ""
             , if model.specSubView == SpecBrowseView then
                 select
                     [ class "select"
@@ -1239,9 +1269,10 @@ viewPartDependencyFlow model spec valuesDict figuresById partGallery _ liveReqs 
                             let
                                 col =
                                     div [ class "spec-flow-stage" ]
-                                        (div [ class "mono", style "font-size" "11px", style "color" "var(--fg-muted)" ]
+                                        [ div [ class "mono", style "font-size" "11px", style "color" "var(--fg-muted)" ]
                                             [ text ("Stage " ++ String.fromInt stageNum) ]
-                                            :: List.map
+                                        , div [ class "spec-flow-stage-cards" ]
+                                            (List.map
                                                 (\req ->
                                                     viewFlowBeatCard
                                                         model
@@ -1254,7 +1285,8 @@ viewPartDependencyFlow model spec valuesDict figuresById partGallery _ liveReqs 
                                                         req
                                                 )
                                                 reqsInStage
-                                        )
+                                            )
+                                        ]
                             in
                             if idx == 0 then
                                 [ col ]
