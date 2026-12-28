@@ -5,10 +5,10 @@ module View.SpecView exposing
     , viewSpecSurface
     )
 
--- Charter `.spec` browser, search/index, semantic branch/working comparison,
--- rework forms, direct `.spec/` disk apply, and standalone coding-agent
--- prompts/handovers backed by `madsbuch/specs` into in-app CLI agent PTY sessions.
--- Spec: APP-5, charter.SPC-1, charter.SPC-2, charter.SPC-3, charter.SPC-4, charter.SPC-6, charter.SPC-7, charter.SPC-8, charter.SPC-9, charter.SPC-10, charter.SPC-11, charter.SPC-12, charter.SPC-13, charter.SPC-14, charter.SPC-15, charter.SPC-16, charter.SPC-17, charter.SPC-18, charter.SPC-24, charter.SPC-25, charter.SPC-27, charter.CHG-1, charter.RWK-1, charter.RWK-2, charter.RWK-3, charter.RWK-4, charter.RWK-5, charter.RWK-6, SRW-5, AGT-5
+-- Charter `.spec` browser, search/index, mood boards, visual storyboards,
+-- part-scoped `dependsOn` flow graphs, semantic branch/working comparison,
+-- rework forms, direct `.spec/` disk apply, and standalone agent prompts.
+-- Spec: APP-5, charter.SPC-1, charter.SPC-2, charter.SPC-3, charter.SPC-4, charter.SPC-6, charter.SPC-7, charter.SPC-8, charter.SPC-9, charter.SPC-10, charter.SPC-11, charter.SPC-12, charter.SPC-13, charter.SPC-14, charter.SPC-15, charter.SPC-16, charter.SPC-17, charter.SPC-18, charter.SPC-24, charter.SPC-25, charter.SPC-27, charter.SPC-28, charter.SPC-29, charter.CHG-1, charter.CHG-3, charter.CHG-6, charter.RWK-1, charter.RWK-2, charter.RWK-3, charter.RWK-4, charter.RWK-5, charter.RWK-6, SRW-5, AGT-5
 
 import Dict exposing (Dict)
 import Html exposing (..)
@@ -187,7 +187,7 @@ viewNoSpecEmptyState model spec =
         , p []
             [ text "A "
             , span [ class "mono" ] [ text ".spec" ]
-            , text " folder at the root of a repository says what its code is meant to do: one JSON file per part of the product, with user stories, versioned requirements and named values."
+            , text " folder at the root of a repository says what the work is meant to be and do: one JSON file per part, with stories, versioned requirements, dependency flows, named values and reference or storyboard media."
             ]
         , div [ style "display" "flex", style "gap" "8px", style "justify-content" "center", style "flex-wrap" "wrap" ]
             [ button
@@ -201,15 +201,17 @@ viewNoSpecEmptyState model spec =
                     , onClick
                         (OpenEditPartForm ""
                             { schema = Nothing
-                            , title = model.workspace |> Maybe.map .name |> Maybe.withDefault "Product"
+                            , title = model.workspace |> Maybe.map .name |> Maybe.withDefault "Project"
                             , summary = Just ""
                             , deprecation = Nothing
                             , order = Nothing
+                            , layout = Nothing
                             , description = Just ""
                             , stories = []
                             , requirements = []
                             , values = []
                             , figures = []
+                            , dependsOn = []
                             , related = []
                             , imports = []
                             , shared = Nothing
@@ -537,13 +539,29 @@ viewNodeHeader _ spec node =
                 text ""
         , div [ style "display" "flex", style "align-items" "flex-start", style "justify-content" "space-between", style "gap" "12px", style "flex-wrap" "wrap" ]
             [ div []
-                [ h1 [ class "spec-title" ] [ text node.title ]
+                [ div [ style "display" "flex", style "align-items" "center", style "gap" "8px", style "flex-wrap" "wrap" ]
+                    [ h1 [ class "spec-title", style "margin-bottom" "2px" ] [ text node.title ]
+                    , if (node.item |> Maybe.andThen .layout) == Just "board" then
+                        span [ class "badge badge-accent" ] [ text "board" ]
+
+                      else
+                        text ""
+                    ]
                 , case node.item |> Maybe.andThen .summary of
                     Just sumText ->
                         p [ class "spec-summary" ] [ text sumText ]
 
                     Nothing ->
                         text ""
+                , case node.item |> Maybe.map .dependsOn |> Maybe.withDefault [] of
+                    [] ->
+                        text ""
+
+                    deps ->
+                        div [ style "display" "flex", style "gap" "6px", style "flex-wrap" "wrap", style "align-items" "center", style "margin-bottom" "8px" ]
+                            (span [ style "font-size" "11.5px", style "color" "var(--fg-muted)" ] [ text "Part depends on:" ]
+                                :: List.map (viewRefChip spec) deps
+                            )
                 ]
             , div [ style "display" "flex", style "gap" "6px", style "align-items" "center", style "flex-wrap" "wrap" ]
                 [ if node.isReworked && spec.reworkActive then
@@ -621,8 +639,9 @@ viewRootSearchAndIndex model spec =
         , div [ style "display" "flex", style "gap" "6px", style "flex-wrap" "wrap" ]
             [ findTabBtn model.specFindTab FindAll "Outline"
             , findTabBtn model.specFindTab FindRequirements ("Requirements (" ++ String.fromInt spec.counts.requirements ++ ")")
-            , findTabBtn model.specFindTab FindStories ("User stories (" ++ String.fromInt spec.counts.stories ++ ")")
+            , findTabBtn model.specFindTab FindStories ("Stories (" ++ String.fromInt spec.counts.stories ++ ")")
             , findTabBtn model.specFindTab FindValues ("Named values (" ++ String.fromInt spec.counts.values ++ ")")
+            , findTabBtn model.specFindTab FindFigures ("Figures (" ++ String.fromInt spec.counts.figures ++ ")")
             , findTabBtn model.specFindTab FindDeprecated ("Dropped (" ++ String.fromInt spec.counts.deprecated ++ ")")
             ]
         , if showResults then
@@ -704,11 +723,20 @@ viewNodeBody model spec valuesDict node =
                 ( depVals, liveVals ) =
                     List.partition (\v -> v.deprecation /= Nothing) item.values
 
+                ( depFigs, liveFigs ) =
+                    List.partition (\f -> f.deprecation /= Nothing) item.figures
+
+                isBoardLayout =
+                    item.layout == Just "board"
+
                 totalDeprecated =
-                    List.length depStories + List.length depReqs + List.length depVals
+                    List.length depStories + List.length depReqs + List.length depVals + List.length depFigs
 
                 relatedKeys =
                     Dict.get node.id spec.relations |> Maybe.withDefault []
+
+                figuresById =
+                    collectAllIdentifiedFigures spec
             in
             div []
                 [ case item.description of
@@ -729,7 +757,7 @@ viewNodeBody model spec valuesDict node =
                         [ div [ class "spec-section-header" ]
                             [ h2 [ class "spec-section-title" ] [ text "Groundwork" ] ]
                         , p [ style "font-size" "12.5px", style "color" "var(--fg-muted)" ]
-                            [ text "What a product must already be like before this shared part is implemented:" ]
+                            [ text "What a work must already be like before this shared part is implemented:" ]
                         , div []
                             (List.map
                                 (\gw ->
@@ -746,11 +774,17 @@ viewNodeBody model spec valuesDict node =
                                 item.groundwork
                             )
                         ]
+                , if isBoardLayout then
+                    viewBoardSection model spec node.id liveFigs liveVals
+
+                  else
+                    text ""
+                , viewPartDependencyFlow model spec valuesDict figuresById node.id liveReqs
                 , if not (List.isEmpty liveStories) || spec.reworkActive then
                     div [ class "spec-section" ]
                         [ div [ class "spec-section-header" ]
                             [ h2 [ class "spec-section-title" ]
-                                [ text ("User stories (" ++ String.fromInt (List.length liveStories) ++ ")") ]
+                                [ text ("Stories & intents (" ++ String.fromInt (List.length liveStories) ++ ")") ]
                             , if spec.reworkActive then
                                 button [ class "btn btn-sm", onClick (OpenAddStoryForm node.id) ] [ text "+ Add story" ]
 
@@ -773,7 +807,7 @@ viewNodeBody model spec valuesDict node =
                               else
                                 text ""
                             ]
-                        , div [] (List.map (viewRequirementCard model spec valuesDict node.id) liveReqs)
+                        , div [] (List.map (viewRequirementCard model spec valuesDict figuresById node.id) liveReqs)
                         ]
 
                   else
@@ -794,15 +828,22 @@ viewNodeBody model spec valuesDict node =
 
                   else
                     text ""
-                , if List.isEmpty item.figures then
-                    text ""
-
-                  else
+                , if not isBoardLayout && (not (List.isEmpty liveFigs) || spec.reworkActive) then
                     div [ class "spec-section" ]
                         [ div [ class "spec-section-header" ]
-                            [ h2 [ class "spec-section-title" ] [ text "Figures" ] ]
-                        , div [] (List.map (viewFigureCard spec) item.figures)
+                            [ h2 [ class "spec-section-title" ]
+                                [ text ("Figures (" ++ String.fromInt (List.length liveFigs) ++ ")") ]
+                            , if spec.reworkActive then
+                                button [ class "btn btn-sm", onClick (OpenAddFigureForm node.id) ] [ text "+ Add figure" ]
+
+                              else
+                                text ""
+                            ]
+                        , div [] (List.map (viewFigureCard model spec node.id) liveFigs)
                         ]
+
+                  else
+                    text ""
                 , if totalDeprecated > 0 then
                     div [ class "spec-section" ]
                         [ button [ class "btn btn-sm", onClick ToggleDeprecatedSection ]
@@ -817,8 +858,9 @@ viewNodeBody model spec valuesDict node =
                         , if model.showDeprecatedEntries then
                             div [ style "margin-top" "10px", style "opacity" "0.82" ]
                                 (List.map (viewStoryCard model spec node.id) depStories
-                                    ++ List.map (viewRequirementCard model spec valuesDict node.id) depReqs
+                                    ++ List.map (viewRequirementCard model spec valuesDict figuresById node.id) depReqs
                                     ++ List.map (viewValueCard model spec node.id) depVals
+                                    ++ List.map (viewFigureCard model spec node.id) depFigs
                                 )
 
                           else
@@ -841,6 +883,493 @@ viewNodeBody model spec valuesDict node =
                 ]
 
 
+viewBoardSection : Model -> LoadedSpec -> String -> List SpecFigure -> List SpecValue -> Html Msg
+viewBoardSection model spec itemId liveFigs liveVals =
+    let
+        visualVals =
+            List.filter (\v -> v.valueType == "palette" || v.valueType == "color") liveVals
+
+        localFigIds =
+            liveFigs |> List.filterMap .id |> Set.fromList
+
+        hasSequencedPanels =
+            List.any
+                (\f ->
+                    List.any
+                        (\r -> Set.member (stripRefToEntryId r) localFigIds)
+                        f.dependsOn
+                )
+                liveFigs
+
+        orderedFigs =
+            orderFiguresForBoard localFigIds liveFigs
+    in
+    div [ class "spec-section" ]
+        [ div [ class "spec-section-header" ]
+            [ h2 [ class "spec-section-title" ]
+                [ text
+                    (if hasSequencedPanels then
+                        "Storyboard & reference board ("
+                            ++ String.fromInt (List.length liveFigs + List.length visualVals)
+                            ++ ")"
+
+                     else
+                        "Reference & mood board ("
+                            ++ String.fromInt (List.length liveFigs + List.length visualVals)
+                            ++ ")"
+                    )
+                ]
+            , if spec.reworkActive then
+                div [ style "display" "flex", style "gap" "6px" ]
+                    [ button [ class "btn btn-sm", onClick (OpenAddFigureForm itemId) ] [ text "+ Add figure" ]
+                    , button [ class "btn btn-sm", onClick (OpenAddValueForm itemId) ] [ text "+ Add palette / color" ]
+                    ]
+
+              else
+                text ""
+            ]
+        , if List.isEmpty orderedFigs && List.isEmpty visualVals then
+            div [ class "entry-card", style "color" "var(--fg-muted)", style "font-size" "12.5px" ]
+                [ text "No live figures or palette/color values on this board yet." ]
+
+          else
+            div [ class "spec-board-grid" ]
+                (List.map (viewBoardValueTile model spec itemId) visualVals
+                    ++ List.indexedMap (viewBoardFigureTile model spec itemId hasSequencedPanels) orderedFigs
+                )
+        ]
+
+
+orderFiguresForBoard : Set String -> List SpecFigure -> List ( Maybe Int, SpecFigure )
+orderFiguresForBoard localFigIds figs =
+    let
+        depMap =
+            figs
+                |> List.filterMap
+                    (\f ->
+                        f.id
+                            |> Maybe.map
+                                (\fid ->
+                                    ( fid
+                                    , f.dependsOn
+                                        |> List.map stripRefToEntryId
+                                        |> List.filter (\targetId -> Set.member targetId localFigIds)
+                                    )
+                                )
+                    )
+                |> Dict.fromList
+
+        depths =
+            computeDagDepths (Set.size localFigIds) depMap
+
+        participates fig =
+            case fig.id of
+                Nothing ->
+                    False
+
+                Just fid ->
+                    not (List.isEmpty (Dict.get fid depMap |> Maybe.withDefault []))
+                        || List.any (\deps -> List.member fid deps) (Dict.values depMap)
+    in
+    figs
+        |> List.indexedMap
+            (\origIdx fig ->
+                let
+                    stageOpt =
+                        if participates fig then
+                            fig.id |> Maybe.andThen (\fid -> Dict.get fid depths) |> Maybe.map (\d -> d + 1)
+
+                        else
+                            Nothing
+
+                    sortRank =
+                        case stageOpt of
+                            Just st ->
+                                ( 0, st, origIdx )
+
+                            Nothing ->
+                                ( 1, 0, origIdx )
+                in
+                ( sortRank, ( stageOpt, fig ) )
+            )
+        |> List.sortBy Tuple.first
+        |> List.map Tuple.second
+
+
+viewBoardValueTile : Model -> LoadedSpec -> String -> SpecValue -> Html Msg
+viewBoardValueTile model spec itemId val =
+    let
+        isHi =
+            model.highlightedEntryId == Just val.id
+    in
+    div
+        [ class
+            ("spec-board-tile"
+                ++ (if isHi then
+                        " highlighted"
+
+                    else
+                        ""
+                   )
+            )
+        ]
+        [ div [ class "entry-top", style "margin-bottom" "2px" ]
+            [ span [ class "entry-id" ] [ text val.id ]
+            , span [ class "badge" ] [ text val.valueType ]
+            ]
+        , if val.valueType == "palette" then
+            div []
+                [ viewPaletteStrip True val.listItems
+                , if List.isEmpty val.darkList then
+                    text ""
+
+                  else
+                    div [ style "margin-top" "4px" ]
+                        [ div [ style "font-size" "11px", style "color" "var(--fg-muted)", style "margin-bottom" "2px" ] [ text "Dark" ]
+                        , viewPaletteStrip True val.darkList
+                        ]
+                ]
+
+          else
+            div [ style "display" "flex", style "gap" "8px", style "align-items" "center" ]
+                [ div
+                    [ style "height" "28px"
+                    , style "flex" "1"
+                    , style "border-radius" "6px"
+                    , style "border" "1px solid var(--border)"
+                    , style "background" val.displayValue
+                    ]
+                    []
+                , span [ class "mono", style "font-size" "11.5px" ] [ text val.displayValue ]
+                ]
+        , case val.description of
+            Just desc ->
+                div [ style "font-size" "12px", style "color" "var(--fg-muted)" ] [ text desc ]
+
+            Nothing ->
+                text ""
+        , if spec.reworkActive then
+            div [ style "display" "flex", style "gap" "4px", style "margin-top" "auto" ]
+                [ button [ class "btn btn-sm", onClick (OpenReviseValueForm itemId val) ] [ text "Revise" ]
+                , button [ class "btn btn-sm", onClick (OpenDeprecateValueForm itemId val) ] [ text "Deprecate" ]
+                ]
+
+          else
+            text ""
+        ]
+
+
+viewBoardFigureTile : Model -> LoadedSpec -> String -> Bool -> Int -> ( Maybe Int, SpecFigure ) -> Html Msg
+viewBoardFigureTile model spec itemId _ _ ( stageOpt, fig ) =
+    let
+        isHi =
+            fig.id /= Nothing && model.highlightedEntryId == fig.id
+
+        relKeys =
+            case fig.id of
+                Just fid ->
+                    Dict.get ("#" ++ fid) spec.relations |> Maybe.withDefault fig.related
+
+                Nothing ->
+                    fig.related
+    in
+    div
+        [ class
+            ("spec-board-tile"
+                ++ (if isHi then
+                        " highlighted"
+
+                    else
+                        ""
+                   )
+            )
+        ]
+        [ div [ class "entry-top", style "margin-bottom" "2px" ]
+            [ div [ style "display" "flex", style "gap" "6px", style "align-items" "center", style "flex-wrap" "wrap" ]
+                [ case stageOpt of
+                    Just stepNum ->
+                        span [ class "badge badge-accent" ] [ text ("Panel " ++ String.fromInt stepNum) ]
+
+                    Nothing ->
+                        text ""
+                , case fig.id of
+                    Just fid ->
+                        span [ class "entry-id" ] [ text fid ]
+
+                    Nothing ->
+                        span [ class "mono", style "font-size" "11px", style "color" "var(--fg-muted)" ] [ text fig.src ]
+                ]
+            , if spec.reworkActive then
+                div [ style "display" "flex", style "gap" "4px" ]
+                    [ button [ class "btn btn-sm", onClick (OpenReviseFigureForm itemId fig) ] [ text "Edit" ]
+                    , button [ class "btn btn-sm", onClick (OpenDeprecateFigureForm itemId fig) ] [ text "Deprecate" ]
+                    ]
+
+              else
+                text ""
+            ]
+        , viewMediaElement spec "spec-board-media" fig
+        , case fig.caption of
+            Just cap ->
+                div [ style "font-size" "12.5px", style "color" "var(--fg)" ] [ text cap ]
+
+            Nothing ->
+                text ""
+        , if List.isEmpty fig.dependsOn then
+            text ""
+
+          else
+            div [ style "display" "flex", style "gap" "4px", style "flex-wrap" "wrap", style "align-items" "center" ]
+                (span [ style "font-size" "11px", style "color" "var(--fg-muted)" ] [ text "After:" ]
+                    :: List.map (viewRefChip spec) fig.dependsOn
+                )
+        , if List.isEmpty relKeys then
+            text ""
+
+          else
+            div [ style "display" "flex", style "gap" "4px", style "flex-wrap" "wrap", style "align-items" "center" ]
+                (span [ style "font-size" "11px", style "color" "var(--fg-muted)" ] [ text "Touches:" ]
+                    :: List.map (viewRefChip spec) relKeys
+                )
+        ]
+
+
+viewPartDependencyFlow : Model -> LoadedSpec -> Dict String SpecValue -> Dict String SpecFigure -> String -> List SpecRequirement -> Html Msg
+viewPartDependencyFlow model spec valuesDict figuresById _ liveReqs =
+    let
+        localReqIds =
+            liveReqs |> List.map .id |> Set.fromList
+
+        inPartDepsOf req =
+            req.dependsOn
+                |> List.map stripRefToEntryId
+                |> List.filter (\tid -> Set.member tid localReqIds)
+
+        externalDepsOf req =
+            req.dependsOn
+                |> List.filter (\raw -> not (Set.member (stripRefToEntryId raw) localReqIds))
+
+        depMap =
+            liveReqs
+                |> List.map (\r -> ( r.id, inPartDepsOf r ))
+                |> Dict.fromList
+
+        referencedLocally =
+            Dict.values depMap |> List.concat |> Set.fromList
+
+        participating =
+            List.filter
+                (\r -> not (List.isEmpty r.dependsOn) || Set.member r.id referencedLocally)
+                liveReqs
+    in
+    if List.isEmpty participating then
+        text ""
+
+    else
+        let
+            depths =
+                computeDagDepths (List.length participating) depMap
+
+            maxDepth =
+                participating
+                    |> List.map (\r -> Dict.get r.id depths |> Maybe.withDefault 0)
+                    |> List.maximum
+                    |> Maybe.withDefault 0
+
+            stages =
+                List.range 0 maxDepth
+                    |> List.filterMap
+                        (\d ->
+                            let
+                                atStage =
+                                    List.filter
+                                        (\r -> (Dict.get r.id depths |> Maybe.withDefault 0) == d)
+                                        participating
+                            in
+                            if List.isEmpty atStage then
+                                Nothing
+
+                            else
+                                Just ( d + 1, atStage )
+                        )
+
+            hasAnyStoryboardMedia =
+                List.any (\r -> not (List.isEmpty (linkedFiguresForRequirement spec figuresById r))) participating
+        in
+        div [ class "spec-section" ]
+            [ div [ class "spec-section-header" ]
+                [ h2 [ class "spec-section-title" ]
+                    [ text
+                        (if hasAnyStoryboardMedia then
+                            "Storyboard & dependency flow (" ++ String.fromInt (List.length participating) ++ ")"
+
+                         else
+                            "Dependency flow (" ++ String.fromInt (List.length participating) ++ ")"
+                        )
+                    ]
+                ]
+            , div [ class "spec-flow-stages" ]
+                (stages
+                    |> List.indexedMap
+                        (\idx ( stageNum, reqsInStage ) ->
+                            let
+                                col =
+                                    div [ class "spec-flow-stage" ]
+                                        (div [ class "mono", style "font-size" "11px", style "color" "var(--fg-muted)" ]
+                                            [ text ("Stage " ++ String.fromInt stageNum) ]
+                                            :: List.map
+                                                (\req ->
+                                                    viewFlowBeatCard
+                                                        model
+                                                        spec
+                                                        valuesDict
+                                                        (linkedFiguresForRequirement spec figuresById req)
+                                                        (inPartDepsOf req)
+                                                        (externalDepsOf req)
+                                                        req
+                                                )
+                                                reqsInStage
+                                        )
+                            in
+                            if idx == 0 then
+                                [ col ]
+
+                            else
+                                [ div [ class "spec-flow-arrow" ] [ text "→" ], col ]
+                        )
+                    |> List.concat
+                )
+            ]
+
+
+viewFlowBeatCard : Model -> LoadedSpec -> Dict String SpecValue -> List SpecFigure -> List String -> List String -> SpecRequirement -> Html Msg
+viewFlowBeatCard model spec valuesDict linkedFigs localDeps extDeps req =
+    let
+        isHi =
+            model.highlightedEntryId == Just req.id
+    in
+    div
+        [ class
+            ("spec-flow-node"
+                ++ (if isHi then
+                        " highlighted"
+
+                    else
+                        ""
+                   )
+            )
+        ]
+        ([ case List.head linkedFigs of
+            Just fig ->
+                viewMediaElement spec "spec-flow-thumb" fig
+
+            Nothing ->
+                text ""
+         , div [ style "display" "flex", style "justify-content" "space-between", style "align-items" "center", style "gap" "6px" ]
+            [ button
+                [ class "link-btn entry-id"
+                , onClick (SelectSpecNode model.selectedSpecNode (Just req.id))
+                ]
+                [ text req.id ]
+            , if not (List.isEmpty localDeps) then
+                span [ class "mono", style "font-size" "10.5px", style "color" "var(--fg-muted)" ]
+                    [ text ("after " ++ String.join ", " (List.map (\d -> "#" ++ d) localDeps)) ]
+
+              else
+                text ""
+            ]
+         , div [ style "font-size" "12.5px", style "line-height" "1.4" ]
+            (renderBackticks valuesDict req.text)
+         ]
+            ++ (if List.isEmpty extDeps then
+                    []
+
+                else
+                    [ div [ style "display" "flex", style "gap" "4px", style "flex-wrap" "wrap", style "align-items" "center", style "margin-top" "2px" ]
+                        (span [ style "font-size" "10.5px", style "color" "var(--fg-muted)" ] [ text "Requires:" ]
+                            :: List.map (viewRefChip spec) extDeps
+                        )
+                    ]
+               )
+        )
+
+
+computeDagDepths : Int -> Dict String (List String) -> Dict String Int
+computeDagDepths maxRounds depMap =
+    let
+        initial =
+            Dict.map (\_ _ -> 0) depMap
+
+        relaxRound _ curDepths =
+            Dict.map
+                (\nodeId deps ->
+                    let
+                        bestParent =
+                            deps
+                                |> List.filterMap (\p -> Dict.get p curDepths)
+                                |> List.map (\d -> d + 1)
+                                |> List.maximum
+                                |> Maybe.withDefault 0
+                    in
+                    Basics.max (Dict.get nodeId curDepths |> Maybe.withDefault 0) bestParent
+                )
+                depMap
+    in
+    List.foldl relaxRound initial (List.range 1 (Basics.max 1 maxRounds))
+
+
+stripRefToEntryId : String -> String
+stripRefToEntryId rawRef =
+    let
+        afterHash =
+            case String.split "#" rawRef of
+                [ _, frag ] ->
+                    frag
+
+                _ ->
+                    rawRef
+    in
+    afterHash |> String.split "@" |> List.head |> Maybe.withDefault afterHash
+
+
+collectAllIdentifiedFigures : LoadedSpec -> Dict String SpecFigure
+collectAllIdentifiedFigures spec =
+    spec.nodes
+        |> Dict.values
+        |> List.concatMap (\n -> n.item |> Maybe.map .figures |> Maybe.withDefault [])
+        |> List.filter (\f -> f.deprecation == Nothing)
+        |> List.filterMap (\f -> f.id |> Maybe.map (\fid -> ( fid, f )))
+        |> Dict.fromList
+
+
+linkedFiguresForRequirement : LoadedSpec -> Dict String SpecFigure -> SpecRequirement -> List SpecFigure
+linkedFiguresForRequirement spec figuresById req =
+    let
+        relForReq =
+            Dict.get ("#" ++ req.id) spec.relations |> Maybe.withDefault []
+
+        candidateIds =
+            (req.related ++ req.dependsOn ++ relForReq)
+                |> List.map stripRefToEntryId
+    in
+    candidateIds
+        |> List.filterMap (\cid -> Dict.get cid figuresById)
+        |> dedupeFiguresBySrc
+
+
+dedupeFiguresBySrc : List SpecFigure -> List SpecFigure
+dedupeFiguresBySrc figs =
+    let
+        step fig ( seen, acc ) =
+            if Set.member fig.src seen then
+                ( seen, acc )
+
+            else
+                ( Set.insert fig.src seen, fig :: acc )
+    in
+    figs |> List.foldl step ( Set.empty, [] ) |> Tuple.second |> List.reverse
+
+
 viewStoryCard : Model -> LoadedSpec -> String -> SpecStory -> Html Msg
 viewStoryCard model spec itemId st =
     let
@@ -861,6 +1390,11 @@ viewStoryCard model spec itemId st =
         [ div [ class "entry-top" ]
             [ div [ style "display" "flex", style "gap" "6px", style "align-items" "center" ]
                 [ span [ class "entry-id" ] [ text st.id ]
+                , if st.text /= Nothing then
+                    span [ class "badge" ] [ text "intent" ]
+
+                  else
+                    text ""
                 , case st.deprecation of
                     Just _ ->
                         span [ class "badge badge-danger" ] [ text "deprecated" ]
@@ -877,21 +1411,7 @@ viewStoryCard model spec itemId st =
               else
                 text ""
             ]
-        , div []
-            [ text
-                ("As "
-                    ++ st.asWho
-                    ++ ", I want "
-                    ++ st.want
-                    ++ (case st.soThat of
-                            Just why ->
-                                ", so that " ++ why ++ "."
-
-                            Nothing ->
-                                "."
-                       )
-                )
-            ]
+        , div [] [ text (formatStorySentence st) ]
         , case st.deprecation of
             Just dep ->
                 div [ style "margin-top" "6px", style "font-size" "12px", style "color" "var(--danger)" ]
@@ -910,8 +1430,8 @@ viewStoryCard model spec itemId st =
         ]
 
 
-viewRequirementCard : Model -> LoadedSpec -> Dict String SpecValue -> String -> SpecRequirement -> Html Msg
-viewRequirementCard model spec valuesDict itemId req =
+viewRequirementCard : Model -> LoadedSpec -> Dict String SpecValue -> Dict String SpecFigure -> String -> SpecRequirement -> Html Msg
+viewRequirementCard model spec valuesDict _ itemId req =
     let
         isHi =
             model.highlightedEntryId == Just req.id
@@ -1025,6 +1545,14 @@ viewRequirementCard model spec valuesDict itemId req =
 
           else
             text ""
+        , if List.isEmpty req.dependsOn then
+            text ""
+
+          else
+            div [ style "margin-top" "8px", style "display" "flex", style "gap" "6px", style "flex-wrap" "wrap", style "align-items" "center" ]
+                (span [ style "font-size" "11.5px", style "color" "var(--fg-muted)" ] [ text "Depends on:" ]
+                    :: List.map (viewRefChip spec) req.dependsOn
+                )
         , if List.isEmpty relKeys then
             text ""
 
@@ -1095,6 +1623,32 @@ viewValueCard model spec itemId val =
         ]
 
 
+viewPaletteStrip : Bool -> List String -> Html msg
+viewPaletteStrip large hexColors =
+    span
+        [ class
+            ("palette-strip"
+                ++ (if large then
+                        " palette-strip-lg"
+
+                    else
+                        ""
+                   )
+            )
+        ]
+        (List.map
+            (\hex ->
+                span
+                    [ class "palette-chip"
+                    , style "background" hex
+                    , title hex
+                    ]
+                    []
+            )
+            hexColors
+        )
+
+
 viewTypedValuePreview : SpecValue -> Html msg
 viewTypedValuePreview val =
     case val.valueType of
@@ -1112,6 +1666,20 @@ viewTypedValuePreview val =
 
                     Nothing ->
                         text ""
+                ]
+
+        "palette" ->
+            span [ style "display" "inline-flex", style "align-items" "center", style "gap" "8px", style "flex-wrap" "wrap" ]
+                [ viewPaletteStrip False val.listItems
+                , span [ class "mono", style "font-size" "11.5px" ] [ text (String.join " · " val.listItems) ]
+                , if List.isEmpty val.darkList then
+                    text ""
+
+                  else
+                    span [ style "display" "inline-flex", style "align-items" "center", style "gap" "6px" ]
+                        [ text "/ dark"
+                        , viewPaletteStrip False val.darkList
+                        ]
                 ]
 
         "dimension" ->
@@ -1137,27 +1705,155 @@ viewTypedValuePreview val =
                 ]
 
 
-viewFigureCard : LoadedSpec -> SpecFigure -> Html Msg
-viewFigureCard spec fig =
-    div [ class "entry-card" ]
-        [ case Dict.get fig.src spec.assets of
-            Just dataUrl ->
-                img
-                    [ src dataUrl
-                    , alt (Maybe.withDefault fig.src fig.alt)
-                    , style "max-width" "100%"
-                    , style "border-radius" "6px"
-                    ]
-                    []
+mediaKindForPath : String -> String
+mediaKindForPath path =
+    let
+        low =
+            String.toLower path
+    in
+    if
+        String.endsWith ".mp3" low
+            || String.endsWith ".ogg" low
+            || String.endsWith ".wav" low
+            || String.endsWith ".m4a" low
+            || String.endsWith ".flac" low
+    then
+        "audio"
 
-            Nothing ->
-                div [ class "mono", style "color" "var(--fg-muted)" ] [ text ("Asset: .spec/" ++ fig.src) ]
+    else if String.endsWith ".mp4" low || String.endsWith ".webm" low then
+        "video"
+
+    else
+        "image"
+
+
+viewMediaElement : LoadedSpec -> String -> SpecFigure -> Html msg
+viewMediaElement spec mediaClass fig =
+    case Dict.get fig.src spec.assets of
+        Just dataUrl ->
+            case mediaKindForPath fig.src of
+                "audio" ->
+                    audio
+                        [ src dataUrl
+                        , controls True
+                        , style "width" "100%"
+                        ]
+                        []
+
+                "video" ->
+                    video
+                        [ src dataUrl
+                        , controls True
+                        , class mediaClass
+                        , style "max-width" "100%"
+                        , style "border-radius" "6px"
+                        ]
+                        []
+
+                _ ->
+                    img
+                        [ src dataUrl
+                        , alt (Maybe.withDefault fig.src fig.alt)
+                        , class mediaClass
+                        , style "max-width" "100%"
+                        , style "border-radius" "6px"
+                        ]
+                        []
+
+        Nothing ->
+            div [ class "mono", style "color" "var(--fg-muted)", style "font-size" "12px", style "padding" "8px", style "background" "var(--bg-inset)", style "border-radius" "6px" ]
+                [ text ("Asset (" ++ mediaKindForPath fig.src ++ "): .spec/" ++ fig.src) ]
+
+
+viewFigureCard : Model -> LoadedSpec -> String -> SpecFigure -> Html Msg
+viewFigureCard model spec itemId fig =
+    let
+        isHi =
+            fig.id /= Nothing && model.highlightedEntryId == fig.id
+
+        relKeys =
+            case fig.id of
+                Just fid ->
+                    Dict.get ("#" ++ fid) spec.relations |> Maybe.withDefault fig.related
+
+                Nothing ->
+                    fig.related
+    in
+    div
+        [ class
+            ("entry-card"
+                ++ (if isHi then
+                        " highlighted"
+
+                    else
+                        ""
+                   )
+            )
+        ]
+        [ div [ class "entry-top" ]
+            [ div [ style "display" "flex", style "gap" "6px", style "align-items" "center", style "flex-wrap" "wrap" ]
+                [ case fig.id of
+                    Just fid ->
+                        span [ class "entry-id" ] [ text fid ]
+
+                    Nothing ->
+                        text ""
+                , span [ class "badge" ] [ text (mediaKindForPath fig.src) ]
+                , span [ class "mono", style "font-size" "11.5px", style "color" "var(--fg-muted)" ] [ text fig.src ]
+                , case fig.deprecation of
+                    Just _ ->
+                        span [ class "badge badge-danger" ] [ text "deprecated" ]
+
+                    Nothing ->
+                        text ""
+                ]
+            , if spec.reworkActive && fig.deprecation == Nothing then
+                div [ style "display" "flex", style "gap" "4px" ]
+                    [ button [ class "btn btn-sm", onClick (OpenReviseFigureForm itemId fig) ] [ text "Edit" ]
+                    , button [ class "btn btn-sm", onClick (OpenDeprecateFigureForm itemId fig) ] [ text "Deprecate" ]
+                    ]
+
+              else
+                text ""
+            ]
+        , viewMediaElement spec "" fig
         , case fig.caption of
             Just cap ->
-                div [ style "margin-top" "6px", style "font-size" "12px", style "color" "var(--fg-muted)" ] [ text cap ]
+                div [ style "margin-top" "6px", style "font-size" "12.5px", style "color" "var(--fg-muted)" ] [ text cap ]
 
             Nothing ->
                 text ""
+        , case fig.deprecation of
+            Just dep ->
+                div [ style "margin-top" "6px", style "font-size" "12px", style "color" "var(--danger)" ]
+                    [ strong [] [ text "Dropped: " ]
+                    , text dep.reason
+                    , if List.isEmpty dep.replacedBy then
+                        text ""
+
+                      else
+                        span [ style "margin-left" "6px" ]
+                            (text "Replaced by: " :: List.map (viewRefChip spec) dep.replacedBy)
+                    ]
+
+            Nothing ->
+                text ""
+        , if List.isEmpty fig.dependsOn then
+            text ""
+
+          else
+            div [ style "margin-top" "8px", style "display" "flex", style "gap" "6px", style "flex-wrap" "wrap", style "align-items" "center" ]
+                (span [ style "font-size" "11.5px", style "color" "var(--fg-muted)" ] [ text "Depends on:" ]
+                    :: List.map (viewRefChip spec) fig.dependsOn
+                )
+        , if List.isEmpty relKeys then
+            text ""
+
+          else
+            div [ style "margin-top" "8px", style "display" "flex", style "gap" "6px", style "flex-wrap" "wrap", style "align-items" "center" ]
+                (span [ style "font-size" "11.5px", style "color" "var(--fg-muted)" ] [ text "Touches:" ]
+                    :: List.map (viewRefChip spec) relKeys
+                )
         ]
 
 
@@ -1256,6 +1952,7 @@ findOwnerNodeOfEntry spec entryId =
                         List.any (\r -> r.id == entryId) it.requirements
                             || List.any (\s -> s.id == entryId) it.stories
                             || List.any (\v -> v.id == entryId) it.values
+                            || List.any (\f -> f.id == Just entryId) it.figures
             )
         |> List.head
         |> Maybe.map .id
@@ -1342,14 +2039,21 @@ renderBackticks valuesDict textLine =
                                     [ if val.valueType == "color" then
                                         span [ class "color-swatch", style "background" val.displayValue ] []
 
+                                      else if val.valueType == "palette" then
+                                        viewPaletteStrip False val.listItems
+
                                       else
                                         text ""
-                                    , span [ class "mono" ]
-                                        [ text
-                                            (val.displayValue
-                                                ++ (val.unit |> Maybe.map (\u -> " " ++ u) |> Maybe.withDefault "")
-                                            )
-                                        ]
+                                    , if val.valueType == "palette" then
+                                        span [ class "mono" ] [ text (String.fromInt (List.length val.listItems) ++ " colors") ]
+
+                                      else
+                                        span [ class "mono" ]
+                                            [ text
+                                                (val.displayValue
+                                                    ++ (val.unit |> Maybe.map (\u -> " " ++ u) |> Maybe.withDefault "")
+                                                )
+                                            ]
                                     ]
                                 ]
 
@@ -1448,7 +2152,15 @@ viewActiveReworkForm model _ currentNodeId =
                     [ strong [] [ text "Edit Part" ]
                     , formInput "Title" f.title (\v -> UpdateReworkForm (EditPartForm { f | title = v }))
                     , formInput "One-line summary" f.summary (\v -> UpdateReworkForm (EditPartForm { f | summary = v }))
+                    , div [ class "form-row" ]
+                        [ span [ class "form-label" ] [ text "Layout" ]
+                        , select [ class "select", value f.layout, onInput (\v -> UpdateReworkForm (EditPartForm { f | layout = v })) ]
+                            [ option [ value "document" ] [ text "document (standard outline & sections)" ]
+                            , option [ value "board" ] [ text "board (mood / reference / storyboard grid)" ]
+                            ]
+                        ]
                     , formTextarea "Description (plain text)" f.description (\v -> UpdateReworkForm (EditPartForm { f | description = v }))
+                    , formInput "Depends on (comma-separated, e.g. story/act-1, #QST-1)" f.dependsOnText (\v -> UpdateReworkForm (EditPartForm { f | dependsOnText = v }))
                     , formInput "Related ids (comma-separated, e.g. #APP-1, git)" f.relatedText (\v -> UpdateReworkForm (EditPartForm { f | relatedText = v }))
                     , label [ style "display" "flex", style "align-items" "center", style "gap" "6px" ]
                         [ input [ type_ "checkbox", checked f.deprecated, onCheck (\c -> UpdateReworkForm (EditPartForm { f | deprecated = c })) ] []
@@ -1479,9 +2191,16 @@ viewActiveReworkForm model _ currentNodeId =
                                    )
                             )
                         ]
-                    , formInput "Part slug (e.g. agents or sync/retries)" f.slug (\v -> UpdateReworkForm (AddPartForm { f | slug = v }))
+                    , formInput "Part slug (e.g. visuals/ashlands or story/act-1)" f.slug (\v -> UpdateReworkForm (AddPartForm { f | slug = v }))
                     , formInput "Title" f.title (\v -> UpdateReworkForm (AddPartForm { f | title = v }))
                     , formInput "One-line summary" f.summary (\v -> UpdateReworkForm (AddPartForm { f | summary = v }))
+                    , div [ class "form-row" ]
+                        [ span [ class "form-label" ] [ text "Layout" ]
+                        , select [ class "select", value f.layout, onInput (\v -> UpdateReworkForm (AddPartForm { f | layout = v })) ]
+                            [ option [ value "document" ] [ text "document (standard outline & sections)" ]
+                            , option [ value "board" ] [ text "board (mood / reference / storyboard grid)" ]
+                            ]
+                        ]
                     , formTextarea "Description" f.description (\v -> UpdateReworkForm (AddPartForm { f | description = v }))
                     , formButtons (String.trim f.slug /= "" && String.trim f.title /= "")
                     ]
@@ -1505,7 +2224,8 @@ viewActiveReworkForm model _ currentNodeId =
                                 ]
                             ]
                         ]
-                    , formTextarea "Testable statement (1-2 sentences)" f.text (\v -> UpdateReworkForm (AddRequirementForm { f | text = v }))
+                    , formTextarea "Checkable statement (1-2 sentences)" f.text (\v -> UpdateReworkForm (AddRequirementForm { f | text = v }))
+                    , formInput "Depends on (optional, comma-separated #IDs or parts)" f.dependsOnText (\v -> UpdateReworkForm (AddRequirementForm { f | dependsOnText = v }))
                     , formButtons (String.trim f.reqId /= "" && String.trim f.text /= "")
                     ]
 
@@ -1525,7 +2245,8 @@ viewActiveReworkForm model _ currentNodeId =
                             , option [ value "may" ] [ text "may" ]
                             ]
                         ]
-                    , formInput "Related pointers (comma-separated, e.g. #GIT-1)" f.relatedText (\v -> UpdateReworkForm (ReviseRequirementForm { f | relatedText = v }))
+                    , formInput "Depends on (comma-separated, e.g. #ACT1-1, #MOV-sprint)" f.dependsOnText (\v -> UpdateReworkForm (ReviseRequirementForm { f | dependsOnText = v }))
+                    , formInput "Related pointers (comma-separated, e.g. #FIG-1, #GIT-1)" f.relatedText (\v -> UpdateReworkForm (ReviseRequirementForm { f | relatedText = v }))
                     , label [ style "display" "flex", style "align-items" "center", style "gap" "6px" ]
                         [ input [ type_ "checkbox", checked f.meaningChanged, onCheck (\c -> UpdateReworkForm (ReviseRequirementForm { f | meaningChanged = c })) ] []
                         , text "Meaning or level changed (bumps version and records history)"
@@ -1558,13 +2279,33 @@ viewActiveReworkForm model _ currentNodeId =
 
             else
                 Html.form [ class "rework-form-card", onSubmit SubmitReworkForm ]
-                    [ strong [] [ text "Add User Story" ]
+                    [ strong [] [ text "Add Story or Experiential Intent" ]
                     , formInput "Unique ID" f.storyId (\v -> UpdateReworkForm (AddStoryForm { f | storyId = v }))
-                    , formInput "As (who)" f.asWho (\v -> UpdateReworkForm (AddStoryForm { f | asWho = v }))
-                    , formInput "I want (what)" f.want (\v -> UpdateReworkForm (AddStoryForm { f | want = v }))
-                    , formInput "So that (why, optional)" f.soThat (\v -> UpdateReworkForm (AddStoryForm { f | soThat = v }))
+                    , label [ style "display" "flex", style "align-items" "center", style "gap" "6px" ]
+                        [ input [ type_ "checkbox", checked f.isDirectIntent, onCheck (\c -> UpdateReworkForm (AddStoryForm { f | isDirectIntent = c })) ] []
+                        , text "Direct experiential intent (single sentence instead of 'As …, I want …')"
+                        ]
+                    , if f.isDirectIntent then
+                        formTextarea "Experiential intent (e.g. Combat rewards reading enemy recovery windows rather than trading hits.)" f.directText (\v -> UpdateReworkForm (AddStoryForm { f | directText = v }))
+
+                      else
+                        div []
+                            [ formInput "As (who)" f.asWho (\v -> UpdateReworkForm (AddStoryForm { f | asWho = v }))
+                            , formInput "I want (what)" f.want (\v -> UpdateReworkForm (AddStoryForm { f | want = v }))
+                            , formInput "So that (why, optional)" f.soThat (\v -> UpdateReworkForm (AddStoryForm { f | soThat = v }))
+                            ]
                     , formInput "Requirements (#IDs separated by commas)" f.requirementsText (\v -> UpdateReworkForm (AddStoryForm { f | requirementsText = v }))
-                    , formButtons (String.trim f.storyId /= "" && String.trim f.asWho /= "" && String.trim f.want /= "")
+                    , formInput "Related pointers (optional, comma-separated)" f.relatedText (\v -> UpdateReworkForm (AddStoryForm { f | relatedText = v }))
+                    , formButtons
+                        (String.trim f.storyId
+                            /= ""
+                            && (if f.isDirectIntent then
+                                    String.trim f.directText /= ""
+
+                                else
+                                    String.trim f.asWho /= "" && String.trim f.want /= ""
+                               )
+                        )
                     ]
 
         ReviseStoryForm f ->
@@ -1573,12 +2314,29 @@ viewActiveReworkForm model _ currentNodeId =
 
             else
                 Html.form [ class "rework-form-card", onSubmit SubmitReworkForm ]
-                    [ strong [] [ text ("Revise User Story " ++ f.original.id) ]
-                    , formInput "As (who)" f.asWho (\v -> UpdateReworkForm (ReviseStoryForm { f | asWho = v }))
-                    , formInput "I want (what)" f.want (\v -> UpdateReworkForm (ReviseStoryForm { f | want = v }))
-                    , formInput "So that (why, optional)" f.soThat (\v -> UpdateReworkForm (ReviseStoryForm { f | soThat = v }))
+                    [ strong [] [ text ("Revise Story " ++ f.original.id) ]
+                    , label [ style "display" "flex", style "align-items" "center", style "gap" "6px" ]
+                        [ input [ type_ "checkbox", checked f.isDirectIntent, onCheck (\c -> UpdateReworkForm (ReviseStoryForm { f | isDirectIntent = c })) ] []
+                        , text "Direct experiential intent (single sentence instead of 'As …, I want …')"
+                        ]
+                    , if f.isDirectIntent then
+                        formTextarea "Experiential intent" f.directText (\v -> UpdateReworkForm (ReviseStoryForm { f | directText = v }))
+
+                      else
+                        div []
+                            [ formInput "As (who)" f.asWho (\v -> UpdateReworkForm (ReviseStoryForm { f | asWho = v }))
+                            , formInput "I want (what)" f.want (\v -> UpdateReworkForm (ReviseStoryForm { f | want = v }))
+                            , formInput "So that (why, optional)" f.soThat (\v -> UpdateReworkForm (ReviseStoryForm { f | soThat = v }))
+                            ]
                     , formInput "Requirements (#IDs separated by commas)" f.requirementsText (\v -> UpdateReworkForm (ReviseStoryForm { f | requirementsText = v }))
-                    , formButtons (String.trim f.asWho /= "" && String.trim f.want /= "")
+                    , formInput "Related pointers (optional, comma-separated)" f.relatedText (\v -> UpdateReworkForm (ReviseStoryForm { f | relatedText = v }))
+                    , formButtons
+                        (if f.isDirectIntent then
+                            String.trim f.directText /= ""
+
+                         else
+                            String.trim f.asWho /= "" && String.trim f.want /= ""
+                        )
                     ]
 
         DeprecateStoryForm f ->
@@ -1587,8 +2345,8 @@ viewActiveReworkForm model _ currentNodeId =
 
             else
                 Html.form [ class "rework-form-card", onSubmit SubmitReworkForm ]
-                    [ strong [] [ text ("Deprecate User Story " ++ f.original.id) ]
-                    , formInput "Why is this user story no longer wanted?" f.reason (\v -> UpdateReworkForm (DeprecateStoryForm { f | reason = v }))
+                    [ strong [] [ text ("Deprecate Story " ++ f.original.id) ]
+                    , formInput "Why is this story no longer wanted?" f.reason (\v -> UpdateReworkForm (DeprecateStoryForm { f | reason = v }))
                     , formButtons (String.trim f.reason /= "")
                     ]
 
@@ -1601,13 +2359,14 @@ viewActiveReworkForm model _ currentNodeId =
                     [ strong [] [ text "Add Named Value" ]
                     , div [ style "display" "flex", style "gap" "8px" ]
                         [ div [ style "flex" "1" ]
-                            [ formInput "Value ID (e.g. retry.max or color.accent)" f.valId (\v -> UpdateReworkForm (AddValueForm { f | valId = v })) ]
+                            [ formInput "Value ID (e.g. retry.max, color.accent, palette.act-1)" f.valId (\v -> UpdateReworkForm (AddValueForm { f | valId = v })) ]
                         , div [ class "form-row" ]
                             [ span [ class "form-label" ] [ text "Type" ]
                             , select [ class "select", value f.valueType, onInput (\v -> UpdateReworkForm (AddValueForm { f | valueType = v })) ]
                                 [ option [ value "text" ] [ text "text" ]
                                 , option [ value "number" ] [ text "number" ]
                                 , option [ value "color" ] [ text "color" ]
+                                , option [ value "palette" ] [ text "palette (comma-separated hex colors)" ]
                                 , option [ value "dimension" ] [ text "dimension" ]
                                 , option [ value "duration" ] [ text "duration" ]
                                 , option [ value "font" ] [ text "font" ]
@@ -1615,12 +2374,23 @@ viewActiveReworkForm model _ currentNodeId =
                                 ]
                             ]
                         ]
-                    , formInput "Value" f.valueText (\v -> UpdateReworkForm (AddValueForm { f | valueText = v }))
+                    , formInput
+                        (if f.valueType == "palette" then
+                            "Hex colors (comma-separated, e.g. #181619, #7a6a63, #e05a2b)"
+
+                         else
+                            "Value"
+                        )
+                        f.valueText
+                        (\v -> UpdateReworkForm (AddValueForm { f | valueText = v }))
                     , if f.valueType == "color" then
                         formInput "Dark mode hex (optional, e.g. #4493f8)" f.dark (\v -> UpdateReworkForm (AddValueForm { f | dark = v }))
 
+                      else if f.valueType == "palette" then
+                        formInput "Dark mode hexes (optional, same count, comma-separated)" f.dark (\v -> UpdateReworkForm (AddValueForm { f | dark = v }))
+
                       else if f.valueType == "number" then
-                        formInput "Unit (optional, e.g. bytes, commits)" f.unit (\v -> UpdateReworkForm (AddValueForm { f | unit = v }))
+                        formInput "Unit (optional, e.g. bpm, bars, bytes)" f.unit (\v -> UpdateReworkForm (AddValueForm { f | unit = v }))
 
                       else
                         text ""
@@ -1636,8 +2406,8 @@ viewActiveReworkForm model _ currentNodeId =
                 Html.form [ class "rework-form-card", onSubmit SubmitReworkForm ]
                     [ strong [] [ text ("Revise Value " ++ f.original.id ++ " (" ++ f.original.valueType ++ ")") ]
                     , formInput "Value" f.valueText (\v -> UpdateReworkForm (ReviseValueForm { f | valueText = v }))
-                    , if f.original.valueType == "color" then
-                        formInput "Dark mode hex (optional)" f.dark (\v -> UpdateReworkForm (ReviseValueForm { f | dark = v }))
+                    , if f.original.valueType == "color" || f.original.valueType == "palette" then
+                        formInput "Dark mode hex(es) (optional)" f.dark (\v -> UpdateReworkForm (ReviseValueForm { f | dark = v }))
 
                       else if f.original.valueType == "number" then
                         formInput "Unit (optional)" f.unit (\v -> UpdateReworkForm (ReviseValueForm { f | unit = v }))
@@ -1657,6 +2427,58 @@ viewActiveReworkForm model _ currentNodeId =
                 Html.form [ class "rework-form-card", onSubmit SubmitReworkForm ]
                     [ strong [] [ text ("Deprecate Value " ++ f.original.id) ]
                     , formInput "Why is this named value no longer used?" f.reason (\v -> UpdateReworkForm (DeprecateValueForm { f | reason = v }))
+                    , formButtons (String.trim f.reason /= "")
+                    ]
+
+        AddFigureForm f ->
+            if f.itemId /= currentNodeId then
+                text ""
+
+            else
+                Html.form [ class "rework-form-card", onSubmit SubmitReworkForm ]
+                    [ strong [] [ text "Add Figure / Board Media" ]
+                    , div [ style "display" "flex", style "gap" "8px" ]
+                        [ div [ style "flex" "1" ]
+                            [ formInput "Path inside .spec/ (e.g. assets/shot-1.png or assets/motif.ogg)" f.src (\v -> UpdateReworkForm (AddFigureForm { f | src = v })) ]
+                        , div [ style "flex" "1" ]
+                            [ formInput "Optional ID (e.g. FIG-shot-1)" f.figId (\v -> UpdateReworkForm (AddFigureForm { f | figId = v })) ]
+                        ]
+                    , formInput "Caption (optional — framing, cue, or what to take from reference)" f.caption (\v -> UpdateReworkForm (AddFigureForm { f | caption = v }))
+                    , formInput "Alt text (optional)" f.alt (\v -> UpdateReworkForm (AddFigureForm { f | alt = v }))
+                    , formInput "Depends on (optional, e.g. #FIG-shot-0 for storyboard order)" f.dependsOnText (\v -> UpdateReworkForm (AddFigureForm { f | dependsOnText = v }))
+                    , formInput "Related pointers (optional, e.g. #ACT1-2)" f.relatedText (\v -> UpdateReworkForm (AddFigureForm { f | relatedText = v }))
+                    , formButtons (String.trim f.src /= "")
+                    ]
+
+        ReviseFigureForm f ->
+            if f.itemId /= currentNodeId then
+                text ""
+
+            else
+                Html.form [ class "rework-form-card", onSubmit SubmitReworkForm ]
+                    [ strong [] [ text ("Edit Figure " ++ Maybe.withDefault f.originalSrc f.original.id) ]
+                    , div [ style "display" "flex", style "gap" "8px" ]
+                        [ div [ style "flex" "1" ]
+                            [ formInput "Path inside .spec/" f.src (\v -> UpdateReworkForm (ReviseFigureForm { f | src = v })) ]
+                        , div [ style "flex" "1" ]
+                            [ formInput "Optional ID" f.figId (\v -> UpdateReworkForm (ReviseFigureForm { f | figId = v })) ]
+                        ]
+                    , formInput "Caption" f.caption (\v -> UpdateReworkForm (ReviseFigureForm { f | caption = v }))
+                    , formInput "Alt text" f.alt (\v -> UpdateReworkForm (ReviseFigureForm { f | alt = v }))
+                    , formInput "Depends on (comma-separated)" f.dependsOnText (\v -> UpdateReworkForm (ReviseFigureForm { f | dependsOnText = v }))
+                    , formInput "Related pointers (comma-separated)" f.relatedText (\v -> UpdateReworkForm (ReviseFigureForm { f | relatedText = v }))
+                    , formButtons (String.trim f.src /= "")
+                    ]
+
+        DeprecateFigureForm f ->
+            if f.itemId /= currentNodeId then
+                text ""
+
+            else
+                Html.form [ class "rework-form-card", onSubmit SubmitReworkForm ]
+                    [ strong [] [ text ("Deprecate Figure " ++ Maybe.withDefault f.originalSrc f.original.id) ]
+                    , formInput "Why was this visual or audio reference dropped? (required)" f.reason (\v -> UpdateReworkForm (DeprecateFigureForm { f | reason = v }))
+                    , formInput "Replaced by (optional, e.g. #FIG-2)" f.replacedByText (\v -> UpdateReworkForm (DeprecateFigureForm { f | replacedByText = v }))
                     , formButtons (String.trim f.reason /= "")
                     ]
 
@@ -1834,6 +2656,9 @@ findSpecEntries spec rawQuery tab =
                 FindValues ->
                     entry.kind == "value" && not entry.deprecated
 
+                FindFigures ->
+                    entry.kind == "figure" && not entry.deprecated
+
                 FindDeprecated ->
                     entry.deprecated
 
@@ -1918,7 +2743,7 @@ buildIndexEntries spec =
                                     , id = s.id
                                     , nodeId = node.id
                                     , nodeTitle = node.title
-                                    , text = "As " ++ s.asWho ++ ", I want " ++ s.want
+                                    , text = formatStorySentence s
                                     , more = s.deprecation |> Maybe.map .reason |> Maybe.withDefault ""
                                     , deprecated = itemDep || s.deprecation /= Nothing
                                     }
@@ -1963,8 +2788,28 @@ buildIndexEntries spec =
                                     , deprecated = itemDep || v.deprecation /= Nothing
                                     }
                                 )
+                    figEntries =
+                        node.item
+                            |> Maybe.map .figures
+                            |> Maybe.withDefault []
+                            |> List.map
+                                (\f ->
+                                    { kind = "figure"
+                                    , id = Maybe.withDefault f.src f.id
+                                    , nodeId = node.id
+                                    , nodeTitle = node.title
+                                    , text = f.caption |> Maybe.withDefault f.src
+                                    , more =
+                                        String.join "\n"
+                                            [ f.src
+                                            , Maybe.withDefault "" f.alt
+                                            , f.deprecation |> Maybe.map .reason |> Maybe.withDefault ""
+                                            ]
+                                    , deprecated = itemDep || f.deprecation /= Nothing
+                                    }
+                                )
                 in
-                partEntries ++ storyEntries ++ reqEntries ++ valEntries
+                partEntries ++ storyEntries ++ reqEntries ++ valEntries ++ figEntries
             )
 
 
@@ -2063,5 +2908,6 @@ collectAllIds spec =
                         List.map .id it.requirements
                             ++ List.map .id it.stories
                             ++ List.map .id it.values
+                            ++ List.filterMap .id it.figures
             )
         |> Set.fromList

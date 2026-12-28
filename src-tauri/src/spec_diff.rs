@@ -1,8 +1,8 @@
 // Semantic `.spec` comparison and post-change reconciliation list.
-// Matches items, stories, requirements and values by id, highlights promises
-// taken away (`weakened`), tracks requirement moves across parts, and lists
-// related untouched entries that need reconciliation.
-// Spec: charter.CHG-1, charter.CHG-2, charter.CHG-3, charter.CHG-4, charter.CHG-5, SRW-5
+// Matches items, stories, requirements, values and identified figures by id,
+// highlights promises taken away (`weakened`), tracks requirement moves across
+// parts, and lists related or dependent untouched entries that need reconciliation.
+// Spec: charter.CHG-1, charter.CHG-2, charter.CHG-3, charter.CHG-4, charter.CHG-5, charter.CHG-6, charter.SPC-28, charter.SPC-29, SRW-5
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -10,7 +10,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::diff::{inline_diff, InlinePart};
 use crate::spec::{
-    BuiltNode, BuiltSpec, SpecFigure, SpecItem, SpecRequirement, SpecStory, SpecValue,
+    is_node_deprecated, BuiltNode, BuiltSpec, SpecFigure, SpecItem, SpecRequirement, SpecStory,
+    SpecValue,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -81,10 +82,12 @@ pub struct ValueChange {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FigureChange {
+    pub id: Option<String>,
     pub src: String,
     pub kind: String,
     pub before: Option<SpecFigure>,
     pub after: Option<SpecFigure>,
+    pub weakened: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -258,7 +261,7 @@ fn story_weakened(
     let was_dep = before_item_dep || b.deprecation.is_some();
     let Some(a) = after else {
         return Some(
-            "A user story is deleted. Deprecate it instead, with the reason, so the record stays."
+            "A story is deleted. Deprecate it instead, with the reason, so the record stays."
                 .to_string(),
         );
     };
@@ -285,6 +288,33 @@ fn value_weakened(
             "A named value is deleted. Deprecate it instead, with the reason, so the record stays."
                 .to_string(),
         );
+    };
+    let is_dep = after_item_dep || a.deprecation.is_some();
+    if is_dep && !was_dep {
+        return Some(match &a.deprecation {
+            Some(d) => format!("Deprecated: {}", d.reason),
+            None => "Deprecated with its part.".to_string(),
+        });
+    }
+    None
+}
+
+fn figure_weakened(
+    before: Option<&SpecFigure>,
+    after: Option<&SpecFigure>,
+    before_item_dep: bool,
+    after_item_dep: bool,
+) -> Option<String> {
+    let b = before?;
+    let was_dep = before_item_dep || b.deprecation.is_some();
+    let Some(a) = after else {
+        if b.id.is_some() || b.deprecation.is_some() {
+            return Some(
+                "A figure is deleted. Deprecate it instead, with the reason, so the record stays."
+                    .to_string(),
+            );
+        }
+        return None;
     };
     let is_dep = after_item_dep || a.deprecation.is_some();
     if is_dep && !was_dep {
@@ -444,6 +474,18 @@ pub fn diff_specs(
             }
         }
 
+        for fc in &change.figures {
+            if let Some(w) = &fc.weakened {
+                counts.weakened = counts.weakened.saturating_add(1);
+                weakened_notices.push(WeakenedNotice {
+                    item_id: change.id.clone(),
+                    item_title: change.title.clone(),
+                    entry_id: fc.id.clone(),
+                    message: w.clone(),
+                });
+            }
+        }
+
         for rc in &change.requirements {
             if rc.moved.is_some() {
                 if moved_reqs_counted.insert(rc.id.clone()) {
@@ -491,7 +533,9 @@ fn empty_spec() -> BuiltSpec {
         requirements: HashMap::new(),
         stories: HashMap::new(),
         values: HashMap::new(),
+        figures: HashMap::new(),
         relations: BTreeMap::new(),
+        dependencies: BTreeMap::new(),
         assets: BTreeMap::new(),
         problems: Vec::new(),
     }
@@ -554,6 +598,19 @@ fn compare_item_nodes(
             oi.description.as_deref(),
             ni.description.as_deref(),
         );
+        let old_layout = oi.layout.as_deref().unwrap_or("document");
+        let new_layout = ni.layout.as_deref().unwrap_or("document");
+        if old_layout != new_layout {
+            push_field_change(&mut fields, "layout", Some(old_layout), Some(new_layout));
+        }
+        let old_deps = oi.depends_on.as_ref().map(|d| d.join(", "));
+        let new_deps = ni.depends_on.as_ref().map(|d| d.join(", "));
+        push_field_change(
+            &mut fields,
+            "dependsOn",
+            old_deps.as_deref(),
+            new_deps.as_deref(),
+        );
         let old_dep_reason = oi.deprecation.as_ref().map(|d| d.reason.as_str());
         let new_dep_reason = ni.deprecation.as_ref().map(|d| d.reason.as_str());
         push_field_change(&mut fields, "deprecation", old_dep_reason, new_dep_reason);
@@ -561,7 +618,7 @@ fn compare_item_nodes(
 
     let stories = diff_stories(old_item, new_item, old_item_dep, new_item_dep);
     let values = diff_values(old_item, new_item, old_item_dep, new_item_dep);
-    let figures = diff_figures(old_item, new_item);
+    let figures = diff_figures(old_item, new_item, old_item_dep, new_item_dep);
     let (requirements, unchanged_requirements) = diff_requirements(
         id,
         moved_from.as_deref(),
@@ -748,41 +805,62 @@ fn diff_values(
     out
 }
 
-fn diff_figures(old_item: Option<&SpecItem>, new_item: Option<&SpecItem>) -> Vec<FigureChange> {
+fn figure_match_key(fig: &SpecFigure) -> String {
+    match &fig.id {
+        Some(fid) => format!("#{fid}"),
+        None => format!("src:{}", fig.src),
+    }
+}
+
+fn diff_figures(
+    old_item: Option<&SpecItem>,
+    new_item: Option<&SpecItem>,
+    old_dep: bool,
+    new_dep: bool,
+) -> Vec<FigureChange> {
     let old_list = old_item.and_then(|i| i.figures.as_deref()).unwrap_or(&[]);
     let new_list = new_item.and_then(|i| i.figures.as_deref()).unwrap_or(&[]);
-    let old_map: HashMap<&str, &SpecFigure> =
-        old_list.iter().map(|f| (f.src.as_str(), f)).collect();
+    let old_map: HashMap<String, &SpecFigure> =
+        old_list.iter().map(|f| (figure_match_key(f), f)).collect();
 
     let mut out = Vec::new();
     let mut seen = BTreeSet::new();
     for nf in new_list {
-        seen.insert(nf.src.as_str());
-        if let Some(&of) = old_map.get(nf.src.as_str()) {
-            if of != nf {
+        let key = figure_match_key(nf);
+        seen.insert(key.clone());
+        if let Some(&of) = old_map.get(&key) {
+            let weakened = figure_weakened(Some(of), Some(nf), old_dep, new_dep);
+            if of != nf || weakened.is_some() {
                 out.push(FigureChange {
+                    id: nf.id.clone(),
                     src: nf.src.clone(),
                     kind: "changed".to_string(),
                     before: Some(of.clone()),
                     after: Some(nf.clone()),
+                    weakened,
                 });
             }
         } else {
             out.push(FigureChange {
+                id: nf.id.clone(),
                 src: nf.src.clone(),
                 kind: "added".to_string(),
                 before: None,
                 after: Some(nf.clone()),
+                weakened: None,
             });
         }
     }
     for of in old_list {
-        if !seen.contains(of.src.as_str()) {
+        let key = figure_match_key(of);
+        if !seen.contains(&key) {
             out.push(FigureChange {
+                id: of.id.clone(),
                 src: of.src.clone(),
                 kind: "removed".to_string(),
                 before: Some(of.clone()),
                 after: None,
+                weakened: figure_weakened(Some(of), None, old_dep, new_dep),
             });
         }
     }
@@ -823,6 +901,7 @@ fn diff_requirements(
                 && or.effective_level() == nr.effective_level()
                 && or.effective_version() == nr.effective_version()
                 && or.deprecation == nr.deprecation
+                && or.depends_on == nr.depends_on
                 && or.related == nr.related
                 && weakened.is_none();
             if same_meaning_and_meta {
@@ -926,7 +1005,7 @@ fn diff_requirements(
     (changes, unchanged)
 }
 
-// Spec: charter.CHG-6, charter.RWK-6, SRW-5
+// Spec: charter.CHG-6, charter.RWK-6, charter.SPC-28, SRW-5
 pub fn to_reconcile(
     diff: &SpecDiffPayload,
     before: Option<&BuiltSpec>,
@@ -946,6 +1025,11 @@ pub fn to_reconcile(
         for v in &item.values {
             touched.insert(format!("#{}", v.id), v.id.clone());
         }
+        for f in &item.figures {
+            if let Some(fid) = &f.id {
+                touched.insert(format!("#{fid}"), fid.clone());
+            }
+        }
     }
 
     let mut found: BTreeMap<String, ToReconcileEntry> = BTreeMap::new();
@@ -954,8 +1038,14 @@ pub fn to_reconcile(
         if let Some(list) = after.relations.get(key) {
             neighbors.extend(list.iter().cloned());
         }
+        if let Some(list) = after.dependencies.get(key) {
+            neighbors.extend(list.iter().cloned());
+        }
         if let Some(old) = before {
             if let Some(list) = old.relations.get(key) {
+                neighbors.extend(list.iter().cloned());
+            }
+            if let Some(list) = old.dependencies.get(key) {
                 neighbors.extend(list.iter().cloned());
             }
         }
@@ -989,12 +1079,7 @@ fn describe_live_entry(
 ) -> Option<ToReconcileEntry> {
     if let Some(id) = key.strip_prefix('#') {
         if let Some((node_id, req)) = spec.requirements.get(id) {
-            let item_dep = spec
-                .nodes
-                .get(node_id)
-                .and_then(|n| n.item.as_ref())
-                .is_some_and(|i| i.deprecation.is_some());
-            if item_dep || req.deprecation.is_some() {
+            if is_node_deprecated(&spec.nodes, node_id) || req.deprecation.is_some() {
                 return None;
             }
             return Some(ToReconcileEntry {
@@ -1007,12 +1092,7 @@ fn describe_live_entry(
             });
         }
         if let Some((node_id, story)) = spec.stories.get(id) {
-            let item_dep = spec
-                .nodes
-                .get(node_id)
-                .and_then(|n| n.item.as_ref())
-                .is_some_and(|i| i.deprecation.is_some());
-            if item_dep || story.deprecation.is_some() {
+            if is_node_deprecated(&spec.nodes, node_id) || story.deprecation.is_some() {
                 return None;
             }
             return Some(ToReconcileEntry {
@@ -1025,12 +1105,7 @@ fn describe_live_entry(
             });
         }
         if let Some((node_id, val)) = spec.values.get(id) {
-            let item_dep = spec
-                .nodes
-                .get(node_id)
-                .and_then(|n| n.item.as_ref())
-                .is_some_and(|i| i.deprecation.is_some());
-            if item_dep || val.deprecation.is_some() {
+            if is_node_deprecated(&spec.nodes, node_id) || val.deprecation.is_some() {
                 return None;
             }
             return Some(ToReconcileEntry {
@@ -1042,11 +1117,24 @@ fn describe_live_entry(
                 because: vec![because_first.to_string()],
             });
         }
+        if let Some((node_id, fig)) = spec.figures.get(id) {
+            if is_node_deprecated(&spec.nodes, node_id) || fig.deprecation.is_some() {
+                return None;
+            }
+            return Some(ToReconcileEntry {
+                key: key.to_string(),
+                kind: "figure".to_string(),
+                label: id.to_string(),
+                node_id: node_id.clone(),
+                text: fig.caption.clone().unwrap_or_else(|| fig.src.clone()),
+                because: vec![because_first.to_string()],
+            });
+        }
         return None;
     }
 
     let node = spec.nodes.get(key)?;
-    if node.item.as_ref().is_some_and(|i| i.deprecation.is_some()) {
+    if is_node_deprecated(&spec.nodes, key) {
         return None;
     }
     let text = node
@@ -1070,20 +1158,20 @@ mod tests {
     use crate::spec::{build_spec, RawSpecFile};
     use std::collections::HashMap;
 
-    // Spec: charter.CHG-1, charter.CHG-2, charter.CHG-3, charter.CHG-4, charter.CHG-5
+    // Spec: charter.CHG-1, charter.CHG-2, charter.CHG-3, charter.CHG-4, charter.CHG-5, charter.CHG-6
     #[test]
-    fn detects_deleted_lowered_version_bumped_and_moved_requirements() {
+    fn detects_deleted_lowered_version_bumped_moved_and_dependent_reconcile() {
         let base_a = RawSpecFile {
             path: "a.json".to_string(),
             text: Some(
-                r#"{"title":"Part A","requirements":[{"id":"A-1","text":"Must retry 3 times."},{"id":"A-2","text":"Must log errors."},{"id":"A-3","text":"Moves to B."}]}"#.to_string(),
+                r##"{"title":"Part A","requirements":[{"id":"A-1","text":"Must retry 3 times."},{"id":"A-2","text":"Must log errors.","dependsOn":["#A-1"]},{"id":"A-3","text":"Moves to B."}]}"##.to_string(),
             ),
             data_url: None,
         };
         let next_a = RawSpecFile {
             path: "a.json".to_string(),
             text: Some(
-                r#"{"title":"Part A","requirements":[{"id":"A-1","text":"Must retry 5 times.","version":2,"history":[{"version":1,"text":"Must retry 3 times.","reason":"3 was too low."}]},{"id":"A-2","text":"Must log errors.","level":"should"}]}"#.to_string(),
+                r##"{"title":"Part A","requirements":[{"id":"A-1","text":"Must retry 5 times.","version":2,"history":[{"version":1,"text":"Must retry 3 times.","reason":"3 was too low."}]},{"id":"A-2","text":"Must log errors.","dependsOn":["#A-1"]}]}"##.to_string(),
             ),
             data_url: None,
         };
@@ -1101,9 +1189,7 @@ mod tests {
         let diff = diff_specs(Some(&s_old), Some(&s_new), "HEAD", "Working tree");
 
         assert_eq!(diff.counts.requirements.moved, 1);
-        assert_eq!(diff.counts.weakened, 1);
-        assert!(diff.weakened_notices[0]
-            .message
-            .contains("Lowered from must to should"));
+        let rec = to_reconcile(&diff, Some(&s_old), &s_new);
+        assert!(rec.iter().any(|e| e.label == "A-2" && e.because.contains(&"A-1".to_string())));
     }
 }

@@ -3,7 +3,7 @@
 // verifies design tokens and constants against named values, and checks all
 // `Spec:` citations across Rust, Elm, TypeScript, scripts, workflows, Cargo.toml,
 // and CSS.
-// Spec: charter.SPC-1, charter.SPC-2, charter.SPC-19, charter.SPC-20, charter.SPC-21, DSN-1, DSN-2, DEV-1, DEV-5, ENG-4
+// Spec: charter.SPC-1, charter.SPC-2, charter.SPC-14, charter.SPC-15, charter.SPC-19, charter.SPC-20, charter.SPC-21, charter.SPC-28, charter.SPC-29, DSN-1, DSN-2, DEV-1, DEV-5, ENG-4
 
 import { describe, expect, it } from "bun:test";
 import { execFileSync } from "node:child_process";
@@ -38,23 +38,33 @@ const SpecRequirement = z.strictObject({
   level: SpecLevel.optional(),
   version: z.number().int().min(1).optional(),
   history: z.array(SpecRequirementVersion).optional(),
+  dependsOn: z.array(z.string().min(1)).optional(),
   related: z.array(z.string().min(1)).optional(),
   deprecation: SpecDeprecation.optional(),
 });
 
-const SpecStory = z.strictObject({
-  id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/),
-  as: z.string().min(1),
-  want: z.string().min(1),
-  soThat: z.string().min(1).optional(),
-  requirements: z.array(z.string().min(1)).optional(),
-  related: z.array(z.string().min(1)).optional(),
-  deprecation: SpecDeprecation.optional(),
-});
+const SpecStory = z.union([
+  z.strictObject({
+    id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/),
+    as: z.string().min(1),
+    want: z.string().min(1),
+    soThat: z.string().min(1).optional(),
+    requirements: z.array(z.string().min(1)).optional(),
+    related: z.array(z.string().min(1)).optional(),
+    deprecation: SpecDeprecation.optional(),
+  }),
+  z.strictObject({
+    id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/),
+    text: z.string().min(1),
+    requirements: z.array(z.string().min(1)).optional(),
+    related: z.array(z.string().min(1)).optional(),
+    deprecation: SpecDeprecation.optional(),
+  }),
+]);
 
 const SpecValueChange = z.strictObject({
   value: z.union([z.string(), z.number(), z.array(z.string())]),
-  dark: z.string().optional(),
+  dark: z.union([z.string(), z.array(z.string())]).optional(),
   reason: z.string().min(1),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
@@ -77,6 +87,12 @@ const SpecValue = z.discriminatedUnion("type", [
     type: z.literal("color"),
     value: z.string().regex(HEX_COLOR),
     dark: z.string().regex(HEX_COLOR).optional(),
+  }),
+  z.strictObject({
+    ...valueCommon,
+    type: z.literal("palette"),
+    value: z.array(z.string().regex(HEX_COLOR)).min(1),
+    dark: z.array(z.string().regex(HEX_COLOR)).min(1).optional(),
   }),
   z.strictObject({
     ...valueCommon,
@@ -112,9 +128,13 @@ const SpecValue = z.discriminatedUnion("type", [
 ]);
 
 const SpecFigure = z.strictObject({
+  id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/).optional(),
   src: z.string().min(1),
   alt: z.string().optional(),
   caption: z.string().optional(),
+  dependsOn: z.array(z.string().min(1)).optional(),
+  related: z.array(z.string().min(1)).optional(),
+  deprecation: SpecDeprecation.optional(),
 });
 
 const SpecShared = z.strictObject({
@@ -142,7 +162,7 @@ const SpecImport = z.strictObject({
       z.strictObject({
         id: z.string().min(1),
         value: z.union([z.string(), z.number(), z.array(z.string())]),
-        dark: z.string().optional(),
+        dark: z.union([z.string(), z.array(z.string())]).optional(),
         reason: z.string().min(1),
       }),
     )
@@ -163,11 +183,13 @@ const SpecItem = z.strictObject({
   summary: z.string().optional(),
   deprecation: SpecDeprecation.optional(),
   order: z.number().optional(),
+  layout: z.enum(["document", "board"]).optional(),
   description: z.string().optional(),
   stories: z.array(SpecStory).optional(),
   requirements: z.array(SpecRequirement).optional(),
   values: z.array(SpecValue).optional(),
   figures: z.array(SpecFigure).optional(),
+  dependsOn: z.array(z.string().min(1)).optional(),
   related: z.array(z.string().min(1)).optional(),
   imports: z.array(SpecImport).optional(),
   shared: SpecShared.optional(),
@@ -261,6 +283,12 @@ function loadRepositorySpec() {
       allEntryIds.set(val.id, `.spec/${rel}`);
       values.set(val.id, val);
     }
+    for (const fig of parsed.figures ?? []) {
+      if (fig.id !== undefined) {
+        expect(allEntryIds.has(fig.id)).toBe(false);
+        allEntryIds.set(fig.id, `.spec/${rel}`);
+      }
+    }
   }
 
   // Ensure every folder node is reachable as a valid part reference too.
@@ -285,6 +313,7 @@ function loadRepositorySpec() {
 
   for (const { file, item } of items.values()) {
     for (const r of item.related ?? []) checkRef(r, file);
+    for (const r of item.dependsOn ?? []) checkRef(r, file);
     for (const st of item.stories ?? []) {
       for (const reqRef of st.requirements ?? []) {
         checkRef(reqRef, `${file}#${st.id}`);
@@ -299,11 +328,18 @@ function loadRepositorySpec() {
       for (const r of st.deprecation?.replacedBy ?? []) checkRef(r, `${file}#${st.id}`);
     }
     for (const req of item.requirements ?? []) {
+      for (const r of req.dependsOn ?? []) checkRef(r, `${file}#${req.id}`);
       for (const r of req.related ?? []) checkRef(r, `${file}#${req.id}`);
       for (const r of req.deprecation?.replacedBy ?? []) checkRef(r, `${file}#${req.id}`);
     }
     for (const val of item.values ?? []) {
       for (const r of val.related ?? []) checkRef(r, `${file}#${val.id}`);
+    }
+    for (const fig of item.figures ?? []) {
+      const fLabel = `${file}#${fig.id ?? fig.src}`;
+      for (const r of fig.dependsOn ?? []) checkRef(r, fLabel);
+      for (const r of fig.related ?? []) checkRef(r, fLabel);
+      for (const r of fig.deprecation?.replacedBy ?? []) checkRef(r, fLabel);
     }
   }
 
@@ -451,6 +487,56 @@ describe("Atlas .spec conformance", () => {
     expect(tauriDevConf.productName).toBe("Atlas Dev");
     expect(tauriDevConf.identifier).toBe(`com.madsbuch.atlas${devSuffix}`);
     expect(tauriDevConf.app?.windows?.[0]?.title).toBe("Atlas Dev");
+  });
+
+  it("validates storyboard, mood-board, palette, experiential-intent, and dependsOn items against SpecItem", () => {
+    const sample = SpecItem.parse({
+      title: "Opening Cutscene",
+      layout: "board",
+      stories: [
+        {
+          id: "EXP-open-1",
+          text: "The player senses the foundry's scale before taking control.",
+          requirements: ["#CUT-1", "#CUT-2"],
+        },
+      ],
+      requirements: [
+        {
+          id: "CUT-1",
+          text: "Camera tilts down the aqueduct in `palette.ashlands`.",
+          related: ["#FIG-panel-1"],
+        },
+        {
+          id: "CUT-2",
+          text: "Warning horn sounds as the gate locks.",
+          dependsOn: ["#CUT-1"],
+          related: ["#FIG-panel-2"],
+        },
+      ],
+      values: [
+        {
+          id: "palette.ashlands",
+          type: "palette",
+          value: ["#181619", "#7a6a63", "#e05a2b"],
+          dark: ["#100e11", "#6b5b55", "#ff6b3d"],
+        },
+      ],
+      figures: [
+        {
+          id: "FIG-panel-1",
+          src: "assets/panel-1.webp",
+          caption: "Wide establishing shot",
+        },
+        {
+          id: "FIG-panel-2",
+          src: "assets/horn-cue.ogg",
+          dependsOn: ["#FIG-panel-1"],
+          caption: "Low brass horn cue",
+        },
+      ],
+    });
+    expect(sample.layout).toBe("board");
+    expect(sample.figures?.length).toBe(2);
   });
 
   it("verifies every Spec: citation across Rust, Elm, TypeScript, scripts, workflows, and CSS names a live non-waived requirement", () => {

@@ -558,23 +558,25 @@ reqVersionDecoder =
 
 requirementDecoder : Decoder SpecRequirement
 requirementDecoder =
-    Decode.map7 SpecRequirement
+    Decode.map8 SpecRequirement
         (Decode.field "id" Decode.string)
         (Decode.field "text" Decode.string)
         (optField "level" Decode.string)
         (optField "version" Decode.int)
         (listField "history" reqVersionDecoder)
+        (listField "dependsOn" Decode.string)
         (listField "related" Decode.string)
         (optField "deprecation" deprecationDecoder)
 
 
 storyDecoder : Decoder SpecStory
 storyDecoder =
-    Decode.map7 SpecStory
+    Decode.map8 SpecStory
         (Decode.field "id" Decode.string)
-        (Decode.field "as" Decode.string)
-        (Decode.field "want" Decode.string)
+        (optField "as" Decode.string)
+        (optField "want" Decode.string)
         (optField "soThat" Decode.string)
+        (optField "text" Decode.string)
         (listField "requirements" Decode.string)
         (listField "related" Decode.string)
         (optField "deprecation" deprecationDecoder)
@@ -604,13 +606,40 @@ rawJsonDisplayDecoder =
             )
 
 
+rawDarkDecoder : Decoder ( Maybe Encode.Value, Maybe String, List String )
+rawDarkDecoder =
+    Decode.oneOf
+        [ Decode.field "dark" Decode.value
+            |> Decode.map
+                (\raw ->
+                    if raw == Encode.null then
+                        ( Nothing, Nothing, [] )
+
+                    else
+                        case Decode.decodeValue Decode.string raw of
+                            Ok s ->
+                                ( Just raw, Just s, [] )
+
+                            Err _ ->
+                                case Decode.decodeValue (Decode.list Decode.string) raw of
+                                    Ok items ->
+                                        ( Just raw, Just (String.join ", " items), items )
+
+                                    Err _ ->
+                                        ( Just raw, Nothing, [] )
+                )
+        , Decode.succeed ( Nothing, Nothing, [] )
+        ]
+
+
 valueChangeDecoder : Decoder SpecValueChange
 valueChangeDecoder =
-    Decode.field "value" rawJsonDisplayDecoder
+    Decode.map2 Tuple.pair
+        (Decode.field "value" rawJsonDisplayDecoder)
+        rawDarkDecoder
         |> Decode.andThen
-            (\( rawVal, disp, _ ) ->
-                Decode.map3 (SpecValueChange rawVal disp)
-                    (optField "dark" Decode.string)
+            (\( ( rawVal, disp, _ ), ( rawDark, darkStr, darkItems ) ) ->
+                Decode.map2 (SpecValueChange rawVal disp rawDark darkStr darkItems)
                     (Decode.field "reason" Decode.string)
                     (optField "date" Decode.string)
             )
@@ -618,17 +647,21 @@ valueChangeDecoder =
 
 specValueDecoder : Decoder SpecValue
 specValueDecoder =
-    Decode.field "value" rawJsonDisplayDecoder
+    Decode.map2 Tuple.pair
+        (Decode.field "value" rawJsonDisplayDecoder)
+        rawDarkDecoder
         |> Decode.andThen
-            (\( rawVal, disp, items ) ->
+            (\( ( rawVal, disp, items ), ( rawDark, darkStr, darkItems ) ) ->
                 Decode.succeed
-                    (\id vType dark unit desc rel dep hist ->
+                    (\id vType unit desc rel dep hist ->
                         { id = id
                         , valueType = vType
                         , rawValue = rawVal
                         , displayValue = disp
                         , listItems = items
-                        , dark = dark
+                        , rawDark = rawDark
+                        , dark = darkStr
+                        , darkList = darkItems
                         , unit = unit
                         , description = desc
                         , related = rel
@@ -638,7 +671,6 @@ specValueDecoder =
                     )
                     |> andMap (Decode.field "id" Decode.string)
                     |> andMap (Decode.field "type" Decode.string)
-                    |> andMap (optField "dark" Decode.string)
                     |> andMap (optField "unit" Decode.string)
                     |> andMap (optField "description" Decode.string)
                     |> andMap (listField "related" Decode.string)
@@ -649,10 +681,14 @@ specValueDecoder =
 
 figureDecoder : Decoder SpecFigure
 figureDecoder =
-    Decode.map3 SpecFigure
+    Decode.map7 SpecFigure
+        (optField "id" Decode.string)
         (Decode.field "src" Decode.string)
         (optField "alt" Decode.string)
         (optField "caption" Decode.string)
+        (listField "dependsOn" Decode.string)
+        (listField "related" Decode.string)
+        (optField "deprecation" deprecationDecoder)
 
 
 sharedDecoder : Decoder SpecShared
@@ -674,20 +710,22 @@ groundworkDecoder =
 
 importValueDecoder : Decoder SpecImportValue
 importValueDecoder =
-    Decode.field "value" rawJsonDisplayDecoder
+    Decode.map2 Tuple.pair
+        (Decode.field "value" rawJsonDisplayDecoder)
+        rawDarkDecoder
         |> Decode.andThen
-            (\( rawVal, disp, _ ) ->
-                Decode.map3
-                    (\id dark reason ->
+            (\( ( rawVal, disp, _ ), ( rawDark, darkStr, _ ) ) ->
+                Decode.map2
+                    (\id reason ->
                         { id = id
                         , rawValue = rawVal
                         , displayValue = disp
-                        , dark = dark
+                        , rawDark = rawDark
+                        , dark = darkStr
                         , reason = reason
                         }
                     )
                     (Decode.field "id" Decode.string)
-                    (optField "dark" Decode.string)
                     (Decode.field "reason" Decode.string)
             )
 
@@ -720,11 +758,13 @@ specItemDecoder =
         |> andMap (optField "summary" Decode.string)
         |> andMap (optField "deprecation" deprecationDecoder)
         |> andMap (optField "order" Decode.float)
+        |> andMap (optField "layout" Decode.string)
         |> andMap (optField "description" Decode.string)
         |> andMap (listField "stories" storyDecoder)
         |> andMap (listField "requirements" requirementDecoder)
         |> andMap (listField "values" specValueDecoder)
         |> andMap (listField "figures" figureDecoder)
+        |> andMap (listField "dependsOn" Decode.string)
         |> andMap (listField "related" Decode.string)
         |> andMap (listField "imports" importDecoder)
         |> andMap (optField "shared" sharedDecoder)
@@ -754,12 +794,13 @@ specProblemDecoder =
 
 specCountsDecoder : Decoder SpecCounts
 specCountsDecoder =
-    Decode.map5 SpecCounts
+    Decode.map6 SpecCounts
         (Decode.field "items" Decode.int)
         (Decode.field "requirements" Decode.int)
         (Decode.field "deprecated" Decode.int)
         (Decode.field "stories" Decode.int)
         (Decode.field "values" Decode.int)
+        (Decode.oneOf [ Decode.field "figures" Decode.int, Decode.succeed 0 ])
 
 
 loadedSpecDecoder : Decoder LoadedSpec
@@ -874,11 +915,13 @@ valueChangeDiffDecoder =
 
 figureChangeDecoder : Decoder FigureChange
 figureChangeDecoder =
-    Decode.map4 FigureChange
+    Decode.map6 FigureChange
+        (optField "id" Decode.string)
         (Decode.field "src" Decode.string)
         (Decode.field "kind" Decode.string)
         (optField "before" figureDecoder)
         (optField "after" figureDecoder)
+        (optField "weakened" Decode.string)
 
 
 itemChangeDecoder : Decoder ItemChange
@@ -976,11 +1019,18 @@ encodeSpecItem item =
             , optStr "summary" item.summary
             , Maybe.map (\d -> ( "deprecation", encodeDeprecation d )) item.deprecation
             , Maybe.map (\o -> ( "order", Encode.float o )) item.order
+            , case item.layout of
+                Just "board" ->
+                    Just ( "layout", Encode.string "board" )
+
+                _ ->
+                    Nothing
             , optStr "description" item.description
             , nonEmpty "stories" encodeStory item.stories
             , nonEmpty "requirements" encodeRequirement item.requirements
             , nonEmpty "values" encodeSpecValue item.values
             , nonEmpty "figures" encodeFigure item.figures
+            , nonEmpty "dependsOn" Encode.string item.dependsOn
             , nonEmpty "related" Encode.string item.related
             , nonEmpty "imports" encodeImport item.imports
             , Maybe.map (\sh -> ( "shared", encodeShared sh )) item.shared
@@ -1003,14 +1053,25 @@ encodeStory : SpecStory -> Encode.Value
 encodeStory st =
     Encode.object
         (List.filterMap identity
-            [ Just ( "id", Encode.string st.id )
-            , Just ( "as", Encode.string st.asWho )
-            , Just ( "want", Encode.string st.want )
-            , optStr "soThat" st.soThat
-            , nonEmpty "requirements" Encode.string st.requirements
-            , nonEmpty "related" Encode.string st.related
-            , Maybe.map (\d -> ( "deprecation", encodeDeprecation d )) st.deprecation
-            ]
+            (case st.text of
+                Just direct ->
+                    [ Just ( "id", Encode.string st.id )
+                    , Just ( "text", Encode.string direct )
+                    , nonEmpty "requirements" Encode.string st.requirements
+                    , nonEmpty "related" Encode.string st.related
+                    , Maybe.map (\d -> ( "deprecation", encodeDeprecation d )) st.deprecation
+                    ]
+
+                Nothing ->
+                    [ Just ( "id", Encode.string st.id )
+                    , Just ( "as", Encode.string (Maybe.withDefault "" st.asWho) )
+                    , Just ( "want", Encode.string (Maybe.withDefault "" st.want) )
+                    , optStr "soThat" st.soThat
+                    , nonEmpty "requirements" Encode.string st.requirements
+                    , nonEmpty "related" Encode.string st.related
+                    , Maybe.map (\d -> ( "deprecation", encodeDeprecation d )) st.deprecation
+                    ]
+            )
         )
 
 
@@ -1053,6 +1114,7 @@ encodeRequirement req =
                 Nothing ->
                     Nothing
             , nonEmpty "history" encodeReqVersion req.history
+            , nonEmpty "dependsOn" Encode.string req.dependsOn
             , nonEmpty "related" Encode.string req.related
             , Maybe.map (\d -> ( "deprecation", encodeDeprecation d )) req.deprecation
             ]
@@ -1064,7 +1126,7 @@ encodeValueChange vc =
     Encode.object
         (List.filterMap identity
             [ Just ( "value", vc.rawValue )
-            , optStr "dark" vc.dark
+            , Maybe.map (\d -> ( "dark", d )) vc.rawDark
             , Just ( "reason", Encode.string vc.reason )
             , optStr "date" vc.date
             ]
@@ -1078,7 +1140,7 @@ encodeSpecValue val =
             [ Just ( "id", Encode.string val.id )
             , Just ( "type", Encode.string val.valueType )
             , Just ( "value", val.rawValue )
-            , optStr "dark" val.dark
+            , Maybe.map (\d -> ( "dark", d )) val.rawDark
             , optStr "unit" val.unit
             , optStr "description" val.description
             , nonEmpty "related" Encode.string val.related
@@ -1092,9 +1154,13 @@ encodeFigure : SpecFigure -> Encode.Value
 encodeFigure fig =
     Encode.object
         (List.filterMap identity
-            [ Just ( "src", Encode.string fig.src )
+            [ optStr "id" fig.id
+            , Just ( "src", Encode.string fig.src )
             , optStr "alt" fig.alt
             , optStr "caption" fig.caption
+            , nonEmpty "dependsOn" Encode.string fig.dependsOn
+            , nonEmpty "related" Encode.string fig.related
+            , Maybe.map (\d -> ( "deprecation", encodeDeprecation d )) fig.deprecation
             ]
         )
 
@@ -1137,7 +1203,7 @@ encodeImport imp =
                         (List.filterMap identity
                             [ Just ( "id", Encode.string v.id )
                             , Just ( "value", v.rawValue )
-                            , optStr "dark" v.dark
+                            , Maybe.map (\d -> ( "dark", d )) v.rawDark
                             , Just ( "reason", Encode.string v.reason )
                             ]
                         )

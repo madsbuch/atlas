@@ -315,6 +315,7 @@ fn load_spec_sync(
                 deprecated: 0,
                 stories: 0,
                 values: 0,
+                figures: 0,
             },
         });
     };

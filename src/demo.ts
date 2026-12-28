@@ -72,15 +72,17 @@ interface SpecRequirement {
   level?: string;
   version?: number;
   history?: SpecRequirementVersion[];
+  dependsOn?: string[];
   related?: string[];
   deprecation?: SpecDeprecation;
 }
 
 interface SpecStory {
   id: string;
-  as: string;
-  want: string;
+  as?: string;
+  want?: string;
   soThat?: string;
+  text?: string;
   requirements?: string[];
   related?: string[];
   deprecation?: SpecDeprecation;
@@ -88,7 +90,7 @@ interface SpecStory {
 
 interface SpecValueChange {
   value: unknown;
-  dark?: string;
+  dark?: string | string[];
   reason: string;
   date?: string;
 }
@@ -97,12 +99,22 @@ interface SpecValue {
   id: string;
   type: string;
   value: unknown;
-  dark?: string;
+  dark?: string | string[];
   unit?: string;
   description?: string;
   related?: string[];
   deprecation?: SpecDeprecation;
   history?: SpecValueChange[];
+}
+
+interface SpecFigure {
+  id?: string;
+  src: string;
+  alt?: string;
+  caption?: string;
+  dependsOn?: string[];
+  related?: string[];
+  deprecation?: SpecDeprecation;
 }
 
 interface SpecItem {
@@ -111,11 +123,13 @@ interface SpecItem {
   summary?: string;
   deprecation?: SpecDeprecation;
   order?: number;
+  layout?: "document" | "board";
   description?: string;
   stories?: SpecStory[];
   requirements?: SpecRequirement[];
   values?: SpecValue[];
-  figures?: { src: string; alt?: string; caption?: string }[];
+  figures?: SpecFigure[];
+  dependsOn?: string[];
   related?: string[];
   imports?: unknown[];
   shared?: { id: string; logo?: string };
@@ -825,7 +839,7 @@ function buildLoadedSpecPayload(source: string) {
       relations: {},
       assets: {},
       problems: [] as SpecProblem[],
-      counts: { items: 0, requirements: 0, deprecated: 0, stories: 0, values: 0 },
+      counts: { items: 0, requirements: 0, deprecated: 0, stories: 0, values: 0, figures: 0 },
     };
   }
 
@@ -886,6 +900,7 @@ function buildLoadedSpecPayload(source: string) {
   let depCount = 0;
   let storyCount = 0;
   let valCount = 0;
+  let figCount = 0;
   let itemCount = 0;
 
   for (const n of nodes.values()) {
@@ -905,8 +920,15 @@ function buildLoadedSpecPayload(source: string) {
       for (const rl of rq.related ?? []) addRel(`#${rq.id}`, rl);
     }
     for (const vl of it.values ?? []) {
-      if (!vl.deprecation && !it.deprecation) valCount++;
+      if (vl.deprecation || it.deprecation) depCount++;
+      else valCount++;
       for (const rl of vl.related ?? []) addRel(`#${vl.id}`, rl);
+    }
+    for (const fg of it.figures ?? []) {
+      if (fg.deprecation || it.deprecation) depCount++;
+      else figCount++;
+      const fKey = fg.id ? `#${fg.id}` : n.id;
+      for (const rl of fg.related ?? []) addRel(fKey, rl);
     }
   }
 
@@ -932,6 +954,7 @@ function buildLoadedSpecPayload(source: string) {
       deprecated: depCount,
       stories: storyCount,
       values: valCount,
+      figures: figCount,
     },
   };
 }

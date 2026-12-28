@@ -179,8 +179,14 @@ matchesDiffFilter filt item =
             item.weakened
                 /= Nothing
                 || List.any (\r -> r.weakened /= Nothing) item.requirements
-                || List.any (\s -> s.weakened /= Nothing) item.stories
-                || List.any (\v -> v.weakened /= Nothing) item.values
+                || List.any (\s -> rWeak s.weakened) item.stories
+                || List.any (\v -> rWeak v.weakened) item.values
+                || List.any (\f -> rWeak f.weakened) item.figures
+
+
+rWeak : Maybe String -> Bool
+rWeak w =
+    w /= Nothing
 
 
 viewItemChangeCard :
@@ -246,6 +252,7 @@ viewItemChangeCard cfg =
         , div [] (List.map (viewStoryChange cfg.onOpenInSpec it.id) it.stories)
         , div [] (List.map (viewRequirementChange cfg.onOpenInSpec it.id) it.requirements)
         , div [] (List.map (viewValueChange cfg.onOpenInSpec it.id) it.values)
+        , div [] (List.map (viewFigureChange cfg.onOpenInSpec it.id) it.figures)
         , if List.isEmpty it.unchangedRequirements then
             text ""
 
@@ -328,10 +335,10 @@ viewStoryChange onOpen itemId sc =
             Nothing ->
                 case ( sc.before, sc.after ) of
                     ( _, Just a ) ->
-                        div [] [ text (storySentence a) ]
+                        div [] [ text (formatStorySentence a) ]
 
                     ( Just b, Nothing ) ->
-                        div [ class "inline-del" ] [ text (storySentence b) ]
+                        div [ class "inline-del" ] [ text (formatStorySentence b) ]
 
                     _ ->
                         text ""
@@ -478,6 +485,41 @@ viewValueChange onOpen itemId vc =
         ]
 
 
+viewFigureChange : (String -> Maybe String -> Msg) -> String -> FigureChange -> Html Msg
+viewFigureChange onOpen itemId fc =
+    div [ style "padding" "8px 10px", style "margin-bottom" "6px", style "background" "var(--bg)", style "border-radius" "6px", style "border" "1px solid var(--border-muted)" ]
+        [ div [ class "entry-top" ]
+            [ div [ style "display" "flex", style "gap" "6px", style "align-items" "center" ]
+                [ kindBadge fc.kind
+                , case fc.id of
+                    Just fid ->
+                        button [ class "link-btn entry-id", onClick (onOpen itemId (Just fid)) ] [ text fid ]
+
+                    Nothing ->
+                        span [ class "mono", style "font-size" "12px" ] [ text fc.src ]
+                , span [ class "badge" ] [ text "figure" ]
+                ]
+            , case fc.weakened of
+                Just w ->
+                    span [ class "badge badge-danger" ] [ text w ]
+
+                Nothing ->
+                    text ""
+            ]
+        , div [ style "font-size" "12.5px", style "color" "var(--fg-muted)" ]
+            [ text
+                (".spec/"
+                    ++ fc.src
+                    ++ (fc.after
+                            |> Maybe.andThen .caption
+                            |> Maybe.map (\c -> " — " ++ c)
+                            |> Maybe.withDefault ""
+                       )
+                )
+            ]
+        ]
+
+
 levelChangeBadge : Maybe SpecRequirement -> Maybe SpecRequirement -> Html Msg
 levelChangeBadge before after =
     let
@@ -533,18 +575,3 @@ viewInlinePart part =
 
         _ ->
             span [] [ text part.text ]
-
-
-storySentence : SpecStory -> String
-storySentence st =
-    "As "
-        ++ st.asWho
-        ++ ", I want "
-        ++ st.want
-        ++ (case st.soThat of
-                Just why ->
-                    ", so that " ++ why ++ "."
-
-                Nothing ->
-                    "."
-           )

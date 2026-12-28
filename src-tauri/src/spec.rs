@@ -1,8 +1,8 @@
-// `.spec` parser, schema/reference/history/shared-import validator, outline
-// builder, asset loader, and working-tree / Git-ref loader.
-// Ported from Better GitHub (`src/lib/spec.ts`) so local workspaces get the
-// identical specification model, checks, and outline semantics.
-// Spec: charter.SPC-1, charter.SPC-2, charter.SPC-3, charter.SPC-4, charter.SPC-12, charter.SPC-13, charter.SPC-14, charter.SPC-19, charter.SPC-20, charter.SPC-21, charter.SPC-22, charter.SPC-23, charter.SPC-26, charter.SPC-8, charter.SPC-25, charter.SPC-11, charter.SPC-15, charter.SPC-16, charter.SPC-24, charter.SPC-27, charter.SPC-7, charter.RWK-1, SRW-5
+// `.spec` parser, schema/reference/dependency/history/shared-import validator,
+// outline builder, media asset loader, and working-tree / Git-ref loader.
+// Ported from Better GitHub (`src/lib/spec.ts`) and kept in lockstep with
+// `madsbuch/specs` so local workspaces get complete Charter checks and media.
+// Spec: charter.SPC-1, charter.SPC-2, charter.SPC-3, charter.SPC-4, charter.SPC-12, charter.SPC-13, charter.SPC-14, charter.SPC-19, charter.SPC-20, charter.SPC-21, charter.SPC-22, charter.SPC-23, charter.SPC-26, charter.SPC-8, charter.SPC-25, charter.SPC-11, charter.SPC-15, charter.SPC-16, charter.SPC-24, charter.SPC-27, charter.SPC-28, charter.SPC-29, charter.SPC-7, charter.RWK-1, SRW-5
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
@@ -19,7 +19,7 @@ use crate::git_cmd::{is_git_repo, run_git};
 
 pub const SPEC_DIR: &str = ".spec";
 pub const SPEC_SCHEMA_URL: &str =
-    "https://raw.githubusercontent.com/madsbuch/better-github/main/schema/spec.schema.json";
+    "https://raw.githubusercontent.com/madsbuch/specs/main/schema/spec.schema.json";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SpecDeprecation {
@@ -49,6 +49,8 @@ pub struct SpecRequirement {
     pub version: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub history: Option<Vec<SpecRequirementVersion>>,
+    #[serde(rename = "dependsOn", skip_serializing_if = "Option::is_none")]
+    pub depends_on: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub related: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -68,11 +70,14 @@ impl SpecRequirement {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SpecStory {
     pub id: String,
-    #[serde(rename = "as")]
-    pub as_who: String,
-    pub want: String,
+    #[serde(rename = "as", skip_serializing_if = "Option::is_none")]
+    pub as_who: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub want: Option<String>,
     #[serde(rename = "soThat", skip_serializing_if = "Option::is_none")]
     pub so_that: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub requirements: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -83,9 +88,14 @@ pub struct SpecStory {
 
 impl SpecStory {
     pub fn sentence(&self) -> String {
+        if let Some(direct) = &self.text {
+            return direct.clone();
+        }
+        let who = self.as_who.as_deref().unwrap_or("");
+        let want = self.want.as_deref().unwrap_or("");
         match &self.so_that {
-            Some(why) => format!("As {}, I want {}, so that {why}.", self.as_who, self.want),
-            None => format!("As {}, I want {}.", self.as_who, self.want),
+            Some(why) => format!("As {who}, I want {want}, so that {why}."),
+            None => format!("As {who}, I want {want}."),
         }
     }
 }
@@ -94,7 +104,7 @@ impl SpecStory {
 pub struct SpecValueChange {
     pub value: Value,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub dark: Option<String>,
+    pub dark: Option<Value>,
     pub reason: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub date: Option<String>,
@@ -107,7 +117,7 @@ pub struct SpecValue {
     pub value_type: String,
     pub value: Value,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub dark: Option<String>,
+    pub dark: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unit: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -143,11 +153,19 @@ impl SpecValue {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SpecFigure {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
     pub src: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub alt: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub caption: Option<String>,
+    #[serde(rename = "dependsOn", skip_serializing_if = "Option::is_none")]
+    pub depends_on: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub related: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deprecation: Option<SpecDeprecation>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -189,7 +207,7 @@ pub struct SpecImportValue {
     pub id: String,
     pub value: Value,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub dark: Option<String>,
+    pub dark: Option<Value>,
     pub reason: String,
 }
 
@@ -227,6 +245,8 @@ pub struct SpecItem {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub order: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub layout: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stories: Option<Vec<SpecStory>>,
@@ -236,6 +256,8 @@ pub struct SpecItem {
     pub values: Option<Vec<SpecValue>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub figures: Option<Vec<SpecFigure>>,
+    #[serde(rename = "dependsOn", skip_serializing_if = "Option::is_none")]
+    pub depends_on: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub related: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -252,7 +274,7 @@ pub struct RawSpecFile {
     pub path: String,
     /// UTF-8 JSON text for `.json` items; `None` for non-JSON assets.
     pub text: Option<String>,
-    /// Data URL for small image assets (`assets/*.png`, etc.) when available.
+    /// Data URL for media assets (images, audio clips, video clips) when available.
     pub data_url: Option<String>,
 }
 
@@ -284,6 +306,7 @@ pub struct SpecCountsPayload {
     pub deprecated: usize,
     pub stories: usize,
     pub values: usize,
+    pub figures: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -308,7 +331,9 @@ pub struct BuiltSpec {
     pub requirements: HashMap<String, (String, SpecRequirement)>,
     pub stories: HashMap<String, (String, SpecStory)>,
     pub values: HashMap<String, (String, SpecValue)>,
+    pub figures: HashMap<String, (String, SpecFigure)>,
     pub relations: BTreeMap<String, Vec<String>>,
+    pub dependencies: BTreeMap<String, Vec<String>>,
     pub assets: BTreeMap<String, Option<String>>,
     pub problems: Vec<SpecProblem>,
 }
@@ -327,8 +352,8 @@ pub struct BuiltNode {
 
 const LEGACY_CODE: &str =
     "`code` is no longer part of the format: a spec has no list of code references. Remove it.";
-const LEGACY_QUESTIONS: &str = "`questions` is no longer part of the format: open questions belong with product management, not in the spec. Remove them.";
-const LEGACY_STATUS: &str = "`status` is no longer part of the format: what is in a spec is what the product is to do, and what was dropped has a `deprecation`. Remove it.";
+const LEGACY_QUESTIONS: &str = "`questions` is no longer part of the format: open questions belong with project planning, not in the spec. Remove them.";
+const LEGACY_STATUS: &str = "`status` is no longer part of the format: what is in a spec is what the work is to do, and what was dropped has a `deprecation`. Remove it.";
 const LEGACY_DEPRECATION_DATE: &str = "`date` is no longer part of a `deprecation`: when it was deprecated is in git, in the commit that added it. Remove it.";
 
 fn check_allowed_keys(obj: &Map<String, Value>, allowed: &[&str], at: &str) -> Result<(), String> {
@@ -384,6 +409,7 @@ fn is_valid_hex_color(hex: &str) -> bool {
     (rest.len() == 6 || rest.len() == 8) && rest.chars().all(|c| c.is_ascii_hexdigit())
 }
 
+// Spec: charter.SPC-15
 fn validate_spec_value(val: &SpecValue, at: &str) -> Result<(), String> {
     if !is_valid_entry_id(&val.id) {
         return Err(format!("{at}.id: Invalid id \"{}\".", val.id));
@@ -396,13 +422,47 @@ fn validate_spec_value(val: &SpecValue, at: &str) -> Result<(), String> {
             if !is_valid_hex_color(s) {
                 return Err(format!("{at}.value: Invalid hex color \"{s}\"."));
             }
-            if let Some(d) = &val.dark {
+            if let Some(d_val) = &val.dark {
+                let Some(d) = d_val.as_str() else {
+                    return Err(format!("{at}.dark: Color dark value must be a hex string."));
+                };
                 if !is_valid_hex_color(d) {
                     return Err(format!("{at}.dark: Invalid dark hex color \"{d}\"."));
                 }
             }
             if val.unit.is_some() {
                 return Err(format!("{at}.unit: Color values do not take a unit."));
+            }
+        }
+        "palette" => {
+            let Some(arr) = val.value.as_array() else {
+                return Err(format!(
+                    "{at}.value: Palette value must be a non-empty array of hex colors."
+                ));
+            };
+            if arr.is_empty() || arr.iter().any(|c| !c.as_str().is_some_and(is_valid_hex_color)) {
+                return Err(format!(
+                    "{at}.value: Palette value must be a non-empty array of valid hex colors."
+                ));
+            }
+            if let Some(d_val) = &val.dark {
+                let Some(d_arr) = d_val.as_array() else {
+                    return Err(format!(
+                        "{at}.dark: Palette dark value must be an array of hex colors."
+                    ));
+                };
+                if d_arr.is_empty()
+                    || d_arr
+                        .iter()
+                        .any(|c| !c.as_str().is_some_and(is_valid_hex_color))
+                {
+                    return Err(format!(
+                        "{at}.dark: Palette dark value must contain valid hex colors."
+                    ));
+                }
+            }
+            if val.unit.is_some() {
+                return Err(format!("{at}.unit: Palette values do not take a unit."));
             }
         }
         "dimension" => {
@@ -484,7 +544,7 @@ fn validate_spec_value(val: &SpecValue, at: &str) -> Result<(), String> {
     Ok(())
 }
 
-// Spec: charter.SPC-1, charter.SPC-2, charter.SPC-3, charter.SPC-4, charter.SPC-12, charter.SPC-13, charter.SPC-14, charter.SPC-19, charter.SPC-20, charter.SPC-21, charter.SPC-22, charter.SPC-23, charter.SPC-26
+// Spec: charter.SPC-1, charter.SPC-2, charter.SPC-3, charter.SPC-4, charter.SPC-12, charter.SPC-13, charter.SPC-14, charter.SPC-19, charter.SPC-20, charter.SPC-21, charter.SPC-22, charter.SPC-23, charter.SPC-26, charter.SPC-28, charter.SPC-29
 pub fn parse_spec_item(raw_json: &str) -> Result<(SpecItem, Vec<String>), String> {
     let mut val: Value =
         serde_json::from_str(raw_json).map_err(|_| "The file isn't valid JSON.".to_string())?;
@@ -514,14 +574,16 @@ pub fn parse_spec_item(raw_json: &str) -> Result<(SpecItem, Vec<String>), String
 
     for (list_key, label) in [
         ("requirements", "Requirement"),
-        ("stories", "User story"),
+        ("stories", "Story"),
         ("values", "Value"),
+        ("figures", "Figure"),
     ] {
         if let Some(Value::Array(entries)) = obj.get_mut(list_key) {
             for entry in entries {
                 if let Some(entry_obj) = entry.as_object_mut() {
                     let entry_id = entry_obj
                         .get("id")
+                        .or_else(|| entry_obj.get("src"))
                         .and_then(Value::as_str)
                         .unwrap_or("?")
                         .to_string();
@@ -584,11 +646,13 @@ fn validate_raw_item_object(obj: &Map<String, Value>) -> Result<(), String> {
             "summary",
             "deprecation",
             "order",
+            "layout",
             "description",
             "stories",
             "requirements",
             "values",
             "figures",
+            "dependsOn",
             "related",
             "imports",
             "shared",
@@ -612,12 +676,26 @@ fn validate_raw_item_object(obj: &Map<String, Value>) -> Result<(), String> {
                         "as",
                         "want",
                         "soThat",
+                        "text",
                         "requirements",
                         "related",
                         "deprecation",
                     ],
                     &format!("stories.{idx}"),
                 )?;
+                let has_text = s_obj.contains_key("text");
+                let has_user_story =
+                    s_obj.contains_key("as") || s_obj.contains_key("want") || s_obj.contains_key("soThat");
+                if has_text && has_user_story {
+                    return Err(format!(
+                        "stories.{idx}: A story must use either `text` (direct intent) or `as`/`want` (user story), not both."
+                    ));
+                }
+                if !has_text && (!s_obj.contains_key("as") || !s_obj.contains_key("want")) {
+                    return Err(format!(
+                        "stories.{idx}: Story requires either `text` or both `as` and `want`."
+                    ));
+                }
                 if let Some(Value::Object(dep)) = s_obj.get("deprecation") {
                     check_allowed_keys(
                         dep,
@@ -639,6 +717,7 @@ fn validate_raw_item_object(obj: &Map<String, Value>) -> Result<(), String> {
                         "level",
                         "version",
                         "history",
+                        "dependsOn",
                         "related",
                         "deprecation",
                     ],
@@ -707,7 +786,26 @@ fn validate_raw_item_object(obj: &Map<String, Value>) -> Result<(), String> {
     if let Some(Value::Array(figs)) = obj.get("figures") {
         for (idx, f_val) in figs.iter().enumerate() {
             if let Some(f_obj) = f_val.as_object() {
-                check_allowed_keys(f_obj, &["src", "alt", "caption"], &format!("figures.{idx}"))?;
+                check_allowed_keys(
+                    f_obj,
+                    &[
+                        "id",
+                        "src",
+                        "alt",
+                        "caption",
+                        "dependsOn",
+                        "related",
+                        "deprecation",
+                    ],
+                    &format!("figures.{idx}"),
+                )?;
+                if let Some(Value::Object(dep)) = f_obj.get("deprecation") {
+                    check_allowed_keys(
+                        dep,
+                        &["reason", "replacedBy"],
+                        &format!("figures.{idx}.deprecation"),
+                    )?;
+                }
             }
         }
     }
@@ -730,6 +828,13 @@ fn validate_raw_item_object(obj: &Map<String, Value>) -> Result<(), String> {
 fn validate_parsed_item(item: &SpecItem) -> Result<(), String> {
     if item.title.is_empty() {
         return Err("title: Must not be empty.".to_string());
+    }
+    if let Some(layout) = &item.layout {
+        if !matches!(layout.as_str(), "document" | "board") {
+            return Err(format!(
+                "layout: Invalid layout \"{layout}\" (expected \"document\" or \"board\")."
+            ));
+        }
     }
     if let Some(dep) = &item.deprecation {
         if dep.reason.is_empty() {
@@ -755,11 +860,19 @@ fn validate_parsed_item(item: &SpecItem) -> Result<(), String> {
         if !is_valid_entry_id(&story.id) {
             return Err(format!("stories.{idx}.id: Invalid id \"{}\".", story.id));
         }
-        if story.as_who.is_empty() || story.want.is_empty() {
-            return Err(format!("stories.{idx}: `as` and `want` must not be empty."));
-        }
-        if story.so_that.as_deref() == Some("") {
-            return Err(format!("stories.{idx}.soThat: Must not be empty."));
+        if let Some(direct) = &story.text {
+            if direct.is_empty() {
+                return Err(format!("stories.{idx}.text: Must not be empty."));
+            }
+        } else {
+            let as_ok = story.as_who.as_deref().is_some_and(|s| !s.is_empty());
+            let want_ok = story.want.as_deref().is_some_and(|s| !s.is_empty());
+            if !as_ok || !want_ok {
+                return Err(format!("stories.{idx}: `as` and `want` must not be empty."));
+            }
+            if story.so_that.as_deref() == Some("") {
+                return Err(format!("stories.{idx}.soThat: Must not be empty."));
+            }
         }
         if let Some(dep) = &story.deprecation {
             if dep.reason.is_empty() {
@@ -785,6 +898,16 @@ fn validate_parsed_item(item: &SpecItem) -> Result<(), String> {
         }
         if req.version == Some(0) {
             return Err(format!("requirements.{idx}.version: Must be >= 1."));
+        }
+        if req
+            .depends_on
+            .iter()
+            .flatten()
+            .any(|r| r.trim().is_empty())
+        {
+            return Err(format!(
+                "requirements.{idx}.dependsOn: References must not be empty."
+            ));
         }
         if let Some(dep) = &req.deprecation {
             if dep.reason.is_empty() {
@@ -819,11 +942,41 @@ fn validate_parsed_item(item: &SpecItem) -> Result<(), String> {
         }
     }
     for (idx, fig) in item.figures.iter().flatten().enumerate() {
+        if let Some(fid) = &fig.id {
+            if !is_valid_entry_id(fid) {
+                return Err(format!("figures.{idx}.id: Invalid id \"{fid}\"."));
+            }
+        }
         if fig.src.is_empty() || fig.src.starts_with('/') {
             return Err(format!(
                 "figures.{idx}.src: Must be relative to .spec without leading slash."
             ));
         }
+        if fig
+            .depends_on
+            .iter()
+            .flatten()
+            .any(|r| r.trim().is_empty())
+        {
+            return Err(format!(
+                "figures.{idx}.dependsOn: References must not be empty."
+            ));
+        }
+        if let Some(dep) = &fig.deprecation {
+            if dep.reason.is_empty() {
+                return Err(format!(
+                    "figures.{idx}.deprecation.reason: Must not be empty."
+                ));
+            }
+        }
+    }
+    if item
+        .depends_on
+        .iter()
+        .flatten()
+        .any(|r| r.trim().is_empty())
+    {
+        return Err("dependsOn: References must not be empty.".to_string());
     }
     for (idx, imp) in item.imports.iter().flatten().enumerate() {
         if !is_valid_shared_id(&imp.id) {
@@ -866,12 +1019,17 @@ pub enum ResolvedTarget {
     Requirement(String, SpecRequirement),
     Story(String, SpecStory),
     Value(String, SpecValue),
+    Figure(String, SpecFigure),
 }
 
 impl ResolvedTarget {
     pub fn node_id(&self) -> &str {
         match self {
-            Self::Part(n) | Self::Requirement(n, _) | Self::Story(n, _) | Self::Value(n, _) => n,
+            Self::Part(n)
+            | Self::Requirement(n, _)
+            | Self::Story(n, _)
+            | Self::Value(n, _)
+            | Self::Figure(n, _) => n,
         }
     }
 
@@ -881,6 +1039,10 @@ impl ResolvedTarget {
             Self::Requirement(_, r) => format!("#{}", r.id),
             Self::Story(_, s) => format!("#{}", s.id),
             Self::Value(_, v) => format!("#{}", v.id),
+            Self::Figure(n, f) => match &f.id {
+                Some(fid) => format!("#{fid}"),
+                None => n.clone(),
+            },
         }
     }
 }
@@ -890,6 +1052,7 @@ pub fn resolve_spec_ref(
     requirements: &HashMap<String, (String, SpecRequirement)>,
     stories: &HashMap<String, (String, SpecStory)>,
     values: &HashMap<String, (String, SpecValue)>,
+    figures: &HashMap<String, (String, SpecFigure)>,
     reference: &str,
 ) -> Option<ResolvedTarget> {
     let (id, entity, version) = split_spec_ref(reference);
@@ -956,10 +1119,53 @@ pub fn resolve_spec_ref(
                 .map(|v| (id.clone(), v))
         })
     };
-    value_match.map(|(node_id, val)| ResolvedTarget::Value(node_id, val))
+    if let Some((node_id, val)) = value_match {
+        return Some(ResolvedTarget::Value(node_id, val));
+    }
+
+    let fig_match = if id.is_empty() {
+        figures.get(&entity_id).cloned()
+    } else {
+        nodes.get(&id).and_then(|n| {
+            n.item
+                .as_ref()?
+                .figures
+                .as_ref()?
+                .iter()
+                .find(|f| f.id.as_deref() == Some(entity_id.as_str()))
+                .cloned()
+                .map(|f| (id.clone(), f))
+        })
+    };
+    fig_match.map(|(node_id, fig)| ResolvedTarget::Figure(node_id, fig))
 }
 
-// Spec: charter.SPC-1, charter.SPC-2, charter.SPC-3, charter.SPC-4, charter.SPC-12, charter.SPC-13, charter.SPC-14, charter.SPC-19, charter.SPC-20, charter.SPC-21, charter.SPC-22, charter.SPC-23, charter.SPC-26, charter.SPC-8, charter.SPC-25
+pub fn is_node_deprecated(nodes: &BTreeMap<String, BuiltNode>, node_id: &str) -> bool {
+    let mut cur = Some(node_id);
+    while let Some(id) = cur {
+        if let Some(node) = nodes.get(id) {
+            if node.item.as_ref().is_some_and(|i| i.deprecation.is_some()) {
+                return true;
+            }
+            cur = node.parent.as_deref();
+        } else {
+            break;
+        }
+    }
+    false
+}
+
+fn is_target_deprecated(nodes: &BTreeMap<String, BuiltNode>, target: &ResolvedTarget) -> bool {
+    match target {
+        ResolvedTarget::Part(n) => is_node_deprecated(nodes, n),
+        ResolvedTarget::Requirement(n, r) => r.deprecation.is_some() || is_node_deprecated(nodes, n),
+        ResolvedTarget::Story(n, s) => s.deprecation.is_some() || is_node_deprecated(nodes, n),
+        ResolvedTarget::Value(n, v) => v.deprecation.is_some() || is_node_deprecated(nodes, n),
+        ResolvedTarget::Figure(n, f) => f.deprecation.is_some() || is_node_deprecated(nodes, n),
+    }
+}
+
+// Spec: charter.SPC-1, charter.SPC-2, charter.SPC-3, charter.SPC-4, charter.SPC-12, charter.SPC-13, charter.SPC-14, charter.SPC-15, charter.SPC-16, charter.SPC-19, charter.SPC-20, charter.SPC-21, charter.SPC-22, charter.SPC-23, charter.SPC-26, charter.SPC-28, charter.SPC-29, charter.SPC-8, charter.SPC-25
 pub fn build_spec(
     mut files: Vec<RawSpecFile>,
     folder_trees: &HashMap<String, String>,
@@ -1042,6 +1248,7 @@ pub fn build_spec(
     let mut requirements: HashMap<String, (String, SpecRequirement)> = HashMap::new();
     let mut stories: HashMap<String, (String, SpecStory)> = HashMap::new();
     let mut values: HashMap<String, (String, SpecValue)> = HashMap::new();
+    let mut figures: HashMap<String, (String, SpecFigure)> = HashMap::new();
 
     let node_ids: Vec<String> = nodes.keys().cloned().collect();
     for node_id in &node_ids {
@@ -1054,12 +1261,14 @@ pub fn build_spec(
         let file_label = node.file.clone().unwrap_or_else(|| node_id.clone());
 
         for story in item.stories.iter().flatten() {
-            if let Some(owner_node) = existing_owner(&story.id, &requirements, &stories, &values) {
+            if let Some(owner_node) =
+                existing_owner(&story.id, &requirements, &stories, &values, &figures)
+            {
                 let where_msg = duplicate_where(owner_node, node_id, &nodes);
                 problems.push(SpecProblem {
                     file: file_label.clone(),
                     message: format!(
-                        "User story id {} is {where_msg}. Ids are unique in the whole spec.",
+                        "Story id {} is {where_msg}. Ids are unique in the whole spec.",
                         story.id
                     ),
                 });
@@ -1068,7 +1277,9 @@ pub fn build_spec(
             }
         }
         for req in item.requirements.iter().flatten() {
-            if let Some(owner_node) = existing_owner(&req.id, &requirements, &stories, &values) {
+            if let Some(owner_node) =
+                existing_owner(&req.id, &requirements, &stories, &values, &figures)
+            {
                 let where_msg = duplicate_where(owner_node, node_id, &nodes);
                 problems.push(SpecProblem {
                     file: file_label.clone(),
@@ -1082,7 +1293,9 @@ pub fn build_spec(
             }
         }
         for val in item.values.iter().flatten() {
-            if let Some(owner_node) = existing_owner(&val.id, &requirements, &stories, &values) {
+            if let Some(owner_node) =
+                existing_owner(&val.id, &requirements, &stories, &values, &figures)
+            {
                 let where_msg = duplicate_where(owner_node, node_id, &nodes);
                 problems.push(SpecProblem {
                     file: file_label.clone(),
@@ -1093,6 +1306,41 @@ pub fn build_spec(
                 });
             } else {
                 values.insert(val.id.clone(), (node_id.clone(), val.clone()));
+            }
+            if val.value_type == "palette" {
+                if let (Some(v_arr), Some(d_arr)) =
+                    (val.value.as_array(), val.dark.as_ref().and_then(Value::as_array))
+                {
+                    if v_arr.len() != d_arr.len() {
+                        problems.push(SpecProblem {
+                            file: file_label.clone(),
+                            message: format!(
+                                "Palette {} has {} dark color(s), but value has {}.",
+                                val.id,
+                                d_arr.len(),
+                                v_arr.len()
+                            ),
+                        });
+                    }
+                }
+            }
+        }
+        for fig in item.figures.iter().flatten() {
+            let Some(fid) = &fig.id else {
+                continue;
+            };
+            if let Some(owner_node) =
+                existing_owner(fid, &requirements, &stories, &values, &figures)
+            {
+                let where_msg = duplicate_where(owner_node, node_id, &nodes);
+                problems.push(SpecProblem {
+                    file: file_label.clone(),
+                    message: format!(
+                        "Figure id {fid} is {where_msg}. Ids are unique in the whole spec."
+                    ),
+                });
+            } else {
+                figures.insert(fid.clone(), (node_id.clone(), fig.clone()));
             }
         }
     }
@@ -1137,6 +1385,8 @@ pub fn build_spec(
     }
 
     let mut relations: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut dependencies_bi: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut directed_deps: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
 
     for node_id in &node_ids {
         let Some(node) = nodes.get(node_id) else {
@@ -1145,6 +1395,7 @@ pub fn build_spec(
         let (Some(item), Some(file)) = (&node.item, &node.file) else {
             continue;
         };
+        let node_deprecated = is_node_deprecated(&nodes, node_id);
 
         for fig in item.figures.iter().flatten() {
             if !assets.contains_key(&fig.src) {
@@ -1197,21 +1448,25 @@ pub fn build_spec(
         }
 
         for story in item.stories.iter().flatten() {
-            let story_deprecated = item.deprecation.is_some() || story.deprecation.is_some();
+            let story_deprecated = node_deprecated || story.deprecation.is_some();
             for req_ref in story.requirements.iter().flatten() {
-                match resolve_spec_ref(&nodes, &requirements, &stories, &values, req_ref) {
+                match resolve_spec_ref(
+                    &nodes,
+                    &requirements,
+                    &stories,
+                    &values,
+                    &figures,
+                    req_ref,
+                ) {
                     Some(ResolvedTarget::Requirement(target_node_id, target_req)) => {
-                        let target_item_dep = nodes
-                            .get(&target_node_id)
-                            .and_then(|n| n.item.as_ref())
-                            .is_some_and(|i| i.deprecation.is_some());
+                        let target_item_dep = is_node_deprecated(&nodes, &target_node_id);
                         if !story_deprecated
                             && (target_item_dep || target_req.deprecation.is_some())
                         {
                             problems.push(SpecProblem {
                                 file: file.clone(),
                                 message: format!(
-                                    "User story {} is made true by {}, which is deprecated.",
+                                    "Story {} is made true by {}, which is deprecated.",
                                     story.id, target_req.id
                                 ),
                             });
@@ -1221,7 +1476,7 @@ pub fn build_spec(
                         problems.push(SpecProblem {
                             file: file.clone(),
                             message: format!(
-                                "User story {} names \"{req_ref}\", which isn't a requirement in the spec.",
+                                "Story {} names \"{req_ref}\", which isn't a requirement in the spec.",
                                 story.id
                             ),
                         });
@@ -1234,7 +1489,7 @@ pub fn build_spec(
             vec![("The item".to_string(), item.deprecation.as_ref())];
         for story in item.stories.iter().flatten() {
             dep_records.push((
-                format!("User story {}", story.id),
+                format!("Story {}", story.id),
                 story.deprecation.as_ref(),
             ));
         }
@@ -1244,10 +1499,25 @@ pub fn build_spec(
         for val in item.values.iter().flatten() {
             dep_records.push((format!("Value {}", val.id), val.deprecation.as_ref()));
         }
+        for fig in item.figures.iter().flatten() {
+            let label = match &fig.id {
+                Some(fid) => format!("Figure {fid}"),
+                None => format!("Figure {}", fig.src),
+            };
+            dep_records.push((label, fig.deprecation.as_ref()));
+        }
         for (what, dep) in dep_records {
             if let Some(d) = dep {
                 for rep_ref in d.replaced_by.iter().flatten() {
-                    if resolve_spec_ref(&nodes, &requirements, &stories, &values, rep_ref).is_none()
+                    if resolve_spec_ref(
+                        &nodes,
+                        &requirements,
+                        &stories,
+                        &values,
+                        &figures,
+                        rep_ref,
+                    )
+                    .is_none()
                     {
                         problems.push(SpecProblem {
                             file: file.clone(),
@@ -1260,6 +1530,7 @@ pub fn build_spec(
             }
         }
 
+        // Validate `related` pointers and build bidirectional relation index.
         let mut pointer_groups: Vec<(String, Option<String>, Vec<String>, bool)> = vec![(
             node_id.clone(),
             None,
@@ -1281,7 +1552,7 @@ pub fn build_spec(
             }
             pointer_groups.push((
                 format!("#{}", story.id),
-                Some(format!("User story {}", story.id)),
+                Some(format!("Story {}", story.id)),
                 combined,
                 true,
             ));
@@ -1291,6 +1562,22 @@ pub fn build_spec(
                 format!("#{}", val.id),
                 Some(format!("Value {}", val.id)),
                 val.related.clone().unwrap_or_default(),
+                false,
+            ));
+        }
+        for fig in item.figures.iter().flatten() {
+            let from_key = match &fig.id {
+                Some(fid) => format!("#{fid}"),
+                None => node_id.clone(),
+            };
+            let label = match &fig.id {
+                Some(fid) => format!("Figure {fid}"),
+                None => format!("Figure {}", fig.src),
+            };
+            pointer_groups.push((
+                from_key,
+                Some(label),
+                fig.related.clone().unwrap_or_default(),
                 false,
             ));
         }
@@ -1309,7 +1596,8 @@ pub fn build_spec(
                 BTreeSet::new()
             };
             for r in refs {
-                let Some(target) = resolve_spec_ref(&nodes, &requirements, &stories, &values, &r)
+                let Some(target) =
+                    resolve_spec_ref(&nodes, &requirements, &stories, &values, &figures, &r)
                 else {
                     match &what {
                         None => problems.push(SpecProblem {
@@ -1340,13 +1628,101 @@ pub fn build_spec(
                 relations.entry(to).or_default().insert(from.clone());
             }
         }
+
+        // Validate `dependsOn` pointers (`charter.SPC-28`): resolution, live-to-deprecated, and DAG edges.
+        let mut dep_groups: Vec<(String, String, String, Vec<String>, bool)> = vec![(
+            format!("part:{node_id}"),
+            node_id.clone(),
+            "The part".to_string(),
+            item.depends_on.clone().unwrap_or_default(),
+            node_deprecated,
+        )];
+        for req in item.requirements.iter().flatten() {
+            dep_groups.push((
+                format!("#{}", req.id),
+                format!("#{}", req.id),
+                format!("Requirement {}", req.id),
+                req.depends_on.clone().unwrap_or_default(),
+                node_deprecated || req.deprecation.is_some(),
+            ));
+        }
+        for fig in item.figures.iter().flatten() {
+            let graph_key = match &fig.id {
+                Some(fid) => format!("#{fid}"),
+                None => format!("fig:{node_id}:{}", fig.src),
+            };
+            let rel_key = match &fig.id {
+                Some(fid) => format!("#{fid}"),
+                None => node_id.clone(),
+            };
+            let label = match &fig.id {
+                Some(fid) => format!("Figure {fid}"),
+                None => format!("Figure {}", fig.src),
+            };
+            dep_groups.push((
+                graph_key,
+                rel_key,
+                label,
+                fig.depends_on.clone().unwrap_or_default(),
+                node_deprecated || fig.deprecation.is_some(),
+            ));
+        }
+
+        for (from_graph_key, from_rel_key, label, dep_refs, src_deprecated) in dep_groups {
+            for r in dep_refs {
+                let Some(target) =
+                    resolve_spec_ref(&nodes, &requirements, &stories, &values, &figures, &r)
+                else {
+                    problems.push(SpecProblem {
+                        file: file.clone(),
+                        message: format!("{label} depends on \"{r}\", which isn't in the spec."),
+                    });
+                    continue;
+                };
+                if !src_deprecated && is_target_deprecated(&nodes, &target) {
+                    problems.push(SpecProblem {
+                        file: file.clone(),
+                        message: format!("{label} depends on \"{r}\", which is deprecated."),
+                    });
+                }
+                let to_graph_key = match &target {
+                    ResolvedTarget::Part(n) => format!("part:{n}"),
+                    ResolvedTarget::Requirement(_, rq) => format!("#{}", rq.id),
+                    ResolvedTarget::Story(_, st) => format!("#{}", st.id),
+                    ResolvedTarget::Value(_, vl) => format!("#{}", vl.id),
+                    ResolvedTarget::Figure(n, fg) => match &fg.id {
+                        Some(fid) => format!("#{fid}"),
+                        None => format!("fig:{n}:{}", fg.src),
+                    },
+                };
+                directed_deps
+                    .entry(from_graph_key.clone())
+                    .or_default()
+                    .push((to_graph_key, file.clone()));
+
+                let to_rel_key = target.spec_key();
+                if to_rel_key != from_rel_key {
+                    dependencies_bi
+                        .entry(from_rel_key.clone())
+                        .or_default()
+                        .insert(to_rel_key.clone());
+                    dependencies_bi
+                        .entry(to_rel_key)
+                        .or_default()
+                        .insert(from_rel_key.clone());
+                }
+            }
+        }
     }
+
+    detect_dependency_cycles(&directed_deps, &mut problems);
 
     check_shared_and_import_problems(
         &nodes,
         &requirements,
         &stories,
         &values,
+        &figures,
         &assets,
         folder_trees,
         &mut problems,
@@ -1356,15 +1732,99 @@ pub fn build_spec(
         .into_iter()
         .map(|(k, set)| (k, set.into_iter().collect()))
         .collect();
+    let dependencies_vec: BTreeMap<String, Vec<String>> = dependencies_bi
+        .into_iter()
+        .map(|(k, set)| (k, set.into_iter().collect()))
+        .collect();
 
     BuiltSpec {
         nodes,
         requirements,
         stories,
         values,
+        figures,
         relations: relations_vec,
+        dependencies: dependencies_vec,
         assets,
         problems,
+    }
+}
+
+fn format_graph_node_key(key: &str) -> String {
+    if let Some(rest) = key.strip_prefix("part:") {
+        if rest.is_empty() {
+            "(root)".to_string()
+        } else {
+            rest.to_string()
+        }
+    } else if let Some(rest) = key.strip_prefix("fig:") {
+        rest.to_string()
+    } else {
+        key.to_string()
+    }
+}
+
+// Spec: charter.SPC-28
+fn detect_dependency_cycles(
+    directed_deps: &BTreeMap<String, Vec<(String, String)>>,
+    problems: &mut Vec<SpecProblem>,
+) {
+    let mut state: HashMap<String, u8> = HashMap::new();
+    let mut stack: Vec<(String, String)> = Vec::new();
+
+    fn dfs(
+        node: &str,
+        file_hint: &str,
+        graph: &BTreeMap<String, Vec<(String, String)>>,
+        state: &mut HashMap<String, u8>,
+        stack: &mut Vec<(String, String)>,
+        problems: &mut Vec<SpecProblem>,
+    ) {
+        state.insert(node.to_string(), 1);
+        stack.push((node.to_string(), file_hint.to_string()));
+        if let Some(edges) = graph.get(node) {
+            for (to_key, edge_file) in edges {
+                let st = state.get(to_key).copied().unwrap_or(0);
+                if st == 1 {
+                    let start = stack.iter().position(|(k, _)| k == to_key).unwrap_or(0);
+                    let mut chain: Vec<String> = stack
+                        .iter()
+                        .skip(start)
+                        .map(|(k, _)| format_graph_node_key(k))
+                        .collect();
+                    chain.push(format_graph_node_key(to_key));
+                    let report_file = stack
+                        .get(start)
+                        .map(|(_, f)| f.clone())
+                        .unwrap_or_else(|| edge_file.clone());
+                    problems.push(SpecProblem {
+                        file: report_file,
+                        message: format!("Dependency cycle in `dependsOn`: {}.", chain.join(" -> ")),
+                    });
+                } else if st == 0 {
+                    dfs(to_key, edge_file, graph, state, stack, problems);
+                }
+            }
+        }
+        stack.pop();
+        state.insert(node.to_string(), 2);
+    }
+
+    for (start_node, edges) in directed_deps {
+        if state.get(start_node).copied().unwrap_or(0) == 0 {
+            let file_hint = edges
+                .first()
+                .map(|(_, f)| f.as_str())
+                .unwrap_or(".spec/index.json");
+            dfs(
+                start_node,
+                file_hint,
+                directed_deps,
+                &mut state,
+                &mut stack,
+                problems,
+            );
+        }
     }
 }
 
@@ -1402,12 +1862,14 @@ fn existing_owner<'a>(
     requirements: &'a HashMap<String, (String, SpecRequirement)>,
     stories: &'a HashMap<String, (String, SpecStory)>,
     values: &'a HashMap<String, (String, SpecValue)>,
+    figures: &'a HashMap<String, (String, SpecFigure)>,
 ) -> Option<&'a str> {
     requirements
         .get(id)
         .map(|(n, _)| n.as_str())
         .or_else(|| stories.get(id).map(|(n, _)| n.as_str()))
         .or_else(|| values.get(id).map(|(n, _)| n.as_str()))
+        .or_else(|| figures.get(id).map(|(n, _)| n.as_str()))
 }
 
 fn duplicate_where(
@@ -1426,11 +1888,13 @@ fn duplicate_where(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn check_shared_and_import_problems(
     nodes: &BTreeMap<String, BuiltNode>,
     requirements: &HashMap<String, (String, SpecRequirement)>,
     stories: &HashMap<String, (String, SpecStory)>,
     values: &HashMap<String, (String, SpecValue)>,
+    figures: &HashMap<String, (String, SpecFigure)>,
     assets: &BTreeMap<String, Option<String>>,
     folder_trees: &HashMap<String, String>,
     problems: &mut Vec<SpecProblem>,
@@ -1502,13 +1966,18 @@ fn check_shared_and_import_problems(
             .find(|(part_id, _)| node_id == part_id || node_id.starts_with(&format!("{part_id}/")));
         let mut all_ids: Vec<(&str, &str)> = Vec::new();
         for s in item.stories.iter().flatten() {
-            all_ids.push(("User story", &s.id));
+            all_ids.push(("Story", &s.id));
         }
         for r in item.requirements.iter().flatten() {
             all_ids.push(("Requirement", &r.id));
         }
         for v in item.values.iter().flatten() {
             all_ids.push(("Value", &v.id));
+        }
+        for f in item.figures.iter().flatten() {
+            if let Some(fid) = &f.id {
+                all_ids.push(("Figure", fid));
+            }
         }
         for (what, entry_id) in all_ids {
             if let Some((owner_node_id, owner_shared)) = owner {
@@ -1641,7 +2110,18 @@ fn check_shared_and_import_problems(
                 deprecation: None,
                 history: None,
             };
-            if validate_spec_value(&candidate, &set_val.id).is_err() {
+            let dark_len_mismatch = candidate.value_type == "palette"
+                && candidate
+                    .dark
+                    .as_ref()
+                    .and_then(Value::as_array)
+                    .is_some_and(|d| {
+                        candidate
+                            .value
+                            .as_array()
+                            .is_some_and(|v| d.len() != v.len())
+                    });
+            if validate_spec_value(&candidate, &set_val.id).is_err() || dark_len_mismatch {
                 problems.push(SpecProblem {
                     file: root_file.clone(),
                     message: format!(
@@ -1653,19 +2133,26 @@ fn check_shared_and_import_problems(
         }
 
         for waived in entry.waived.iter().flatten() {
-            let resolved =
-                resolve_spec_ref(nodes, requirements, stories, values, &waived.reference);
+            let resolved = resolve_spec_ref(
+                nodes,
+                requirements,
+                stories,
+                values,
+                figures,
+                &waived.reference,
+            );
             let valid = match resolved {
                 Some(ResolvedTarget::Part(n))
                 | Some(ResolvedTarget::Requirement(n, _))
-                | Some(ResolvedTarget::Story(n, _)) => in_part(&n),
+                | Some(ResolvedTarget::Story(n, _))
+                | Some(ResolvedTarget::Figure(n, _)) => in_part(&n),
                 _ => false,
             };
             if !valid {
                 problems.push(SpecProblem {
                     file: root_file.clone(),
                     message: format!(
-                        "{where_path} waives \"{}\", which isn't a requirement, story or part of it.",
+                        "{where_path} waives \"{}\", which isn't an entry or part of it.",
                         waived.reference
                     ),
                 });
@@ -1681,6 +2168,7 @@ pub fn spec_counts_of(spec: &BuiltSpec, node_id: &str) -> SpecCountsPayload {
         deprecated: 0,
         stories: 0,
         values: 0,
+        figures: 0,
     };
     visit_counts(spec, node_id, false, &mut counts);
     counts
@@ -1694,14 +2182,18 @@ fn visit_counts(spec: &BuiltSpec, node_id: &str, count_self: bool, counts: &mut 
         counts.items = counts.items.saturating_add(1);
     }
     if let Some(item) = &node.item {
-        let item_dep = item.deprecation.is_some();
+        let item_dep = is_node_deprecated(&spec.nodes, node_id);
         for s in item.stories.iter().flatten() {
-            if !item_dep && s.deprecation.is_none() {
+            if item_dep || s.deprecation.is_some() {
+                counts.deprecated = counts.deprecated.saturating_add(1);
+            } else {
                 counts.stories = counts.stories.saturating_add(1);
             }
         }
         for v in item.values.iter().flatten() {
-            if !item_dep && v.deprecation.is_none() {
+            if item_dep || v.deprecation.is_some() {
+                counts.deprecated = counts.deprecated.saturating_add(1);
+            } else {
                 counts.values = counts.values.saturating_add(1);
             }
         }
@@ -1712,32 +2204,54 @@ fn visit_counts(spec: &BuiltSpec, node_id: &str, count_self: bool, counts: &mut 
                 counts.requirements = counts.requirements.saturating_add(1);
             }
         }
+        for f in item.figures.iter().flatten() {
+            if item_dep || f.deprecation.is_some() {
+                counts.deprecated = counts.deprecated.saturating_add(1);
+            } else {
+                counts.figures = counts.figures.saturating_add(1);
+            }
+        }
     }
     for child in &node.children {
         visit_counts(spec, child, true, counts);
     }
 }
 
-fn image_data_url(rel_path: &str, bytes: &[u8]) -> Option<String> {
-    if bytes.len() > 2_000_000 {
-        return None;
-    }
+// Spec: charter.SPC-29
+fn media_data_url(rel_path: &str, bytes: &[u8]) -> Option<String> {
     let lower = rel_path.to_ascii_lowercase();
-    let mime = if lower.ends_with(".png") {
-        "image/png"
+    let (mime, max_bytes) = if lower.ends_with(".png") {
+        ("image/png", 5_000_000)
     } else if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
-        "image/jpeg"
+        ("image/jpeg", 5_000_000)
     } else if lower.ends_with(".gif") {
-        "image/gif"
+        ("image/gif", 5_000_000)
     } else if lower.ends_with(".webp") {
-        "image/webp"
+        ("image/webp", 5_000_000)
     } else if lower.ends_with(".avif") {
-        "image/avif"
+        ("image/avif", 5_000_000)
     } else if lower.ends_with(".svg") {
-        "image/svg+xml"
+        ("image/svg+xml", 5_000_000)
+    } else if lower.ends_with(".mp3") {
+        ("audio/mpeg", 15_000_000)
+    } else if lower.ends_with(".ogg") {
+        ("audio/ogg", 15_000_000)
+    } else if lower.ends_with(".wav") {
+        ("audio/wav", 15_000_000)
+    } else if lower.ends_with(".m4a") {
+        ("audio/mp4", 15_000_000)
+    } else if lower.ends_with(".flac") {
+        ("audio/flac", 15_000_000)
+    } else if lower.ends_with(".mp4") {
+        ("video/mp4", 15_000_000)
+    } else if lower.ends_with(".webm") {
+        ("video/webm", 15_000_000)
     } else {
         return None;
     };
+    if bytes.len() > max_bytes {
+        return None;
+    }
     let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
     Some(format!("data:{mime};base64,{encoded}"))
 }
@@ -1754,7 +2268,7 @@ pub fn read_working_spec_files(workspace: &Path) -> AtlasResult<Option<Vec<RawSp
         };
         if !entry.file_type().is_file() {
             continue;
-        }
+        };
         let Ok(rel) = entry.path().strip_prefix(&spec_root) else {
             continue;
         };
@@ -1768,7 +2282,7 @@ pub fn read_working_spec_files(workspace: &Path) -> AtlasResult<Option<Vec<RawSp
             });
         } else {
             let bytes = fs::read(entry.path()).unwrap_or_default();
-            let data_url = image_data_url(&rel_str, &bytes);
+            let data_url = media_data_url(&rel_str, &bytes);
             files.push(RawSpecFile {
                 path: rel_str,
                 text: None,
@@ -1836,7 +2350,7 @@ pub fn read_git_ref_spec_files(workspace: &Path, git_ref: &str) -> AtlasResult<G
                 data_url: None,
             });
         } else {
-            let data_url = image_data_url(rel_path, &blob.stdout);
+            let data_url = media_data_url(rel_path, &blob.stdout);
             files.push(RawSpecFile {
                 path: rel_path.to_string(),
                 text: None,
@@ -2070,6 +2584,81 @@ mod tests {
         assert!(built.values.contains_key("color.bg"));
     }
 
+    // Spec: charter.SPC-14, charter.SPC-15, charter.SPC-28, charter.SPC-29
+    #[test]
+    fn validates_dependencies_storyboards_palettes_and_experiential_stories() {
+        let ok_spec = build_spec(
+            vec![
+                RawSpecFile {
+                    path: "visuals/ashlands.json".to_string(),
+                    text: Some(
+                        r##"{
+                            "title": "Ashlands",
+                            "layout": "board",
+                            "stories": [
+                                { "id": "EXP-1", "text": "Crossing the flats feels industrial and exposed.", "requirements": ["#ASH-1", "#ASH-2"] }
+                            ],
+                            "requirements": [
+                                { "id": "ASH-1", "text": "Materials use `palette.ash`.", "related": ["#FIG-panel-1"] },
+                                { "id": "ASH-2", "text": "Bridge collapses after crossing.", "dependsOn": ["#ASH-1"], "related": ["#FIG-panel-2"] }
+                            ],
+                            "values": [
+                                { "id": "palette.ash", "type": "palette", "value": ["#181619", "#e05a2b"], "dark": ["#100e11", "#ff6b3d"] }
+                            ],
+                            "figures": [
+                                { "id": "FIG-panel-1", "src": "assets/panel1.png", "caption": "Wide shot" },
+                                { "id": "FIG-panel-2", "src": "assets/motif.ogg", "dependsOn": ["#FIG-panel-1"], "caption": "Collapse drone" }
+                            ]
+                        }"##
+                            .to_string(),
+                    ),
+                    data_url: None,
+                },
+                RawSpecFile {
+                    path: "assets/panel1.png".to_string(),
+                    text: None,
+                    data_url: Some("data:image/png;base64,AA==".to_string()),
+                },
+                RawSpecFile {
+                    path: "assets/motif.ogg".to_string(),
+                    text: None,
+                    data_url: Some("data:audio/ogg;base64,AA==".to_string()),
+                },
+            ],
+            &HashMap::new(),
+        );
+        assert_eq!(ok_spec.problems, Vec::new());
+        assert_eq!(ok_spec.stories.get("EXP-1").unwrap().1.sentence(), "Crossing the flats feels industrial and exposed.");
+        assert!(ok_spec.figures.contains_key("FIG-panel-1"));
+
+        // Verify cycle and live-to-deprecated dependency errors
+        let bad_spec = build_spec(
+            vec![RawSpecFile {
+                path: "story.json".to_string(),
+                text: Some(
+                    r##"{
+                        "title": "Story",
+                        "requirements": [
+                            { "id": "S-1", "text": "First.", "dependsOn": ["#S-2"] },
+                            { "id": "S-2", "text": "Second.", "dependsOn": ["#S-1"] },
+                            { "id": "S-old", "text": "Cut beat.", "deprecation": { "reason": "Cut." } },
+                            { "id": "S-3", "text": "Rests on cut beat.", "dependsOn": ["#S-old"] }
+                        ],
+                        "values": [
+                            { "id": "pal.bad", "type": "palette", "value": ["#112233", "#445566"], "dark": ["#000000"] }
+                        ]
+                    }"##
+                        .to_string(),
+                ),
+                data_url: None,
+            }],
+            &HashMap::new(),
+        );
+        assert!(bad_spec.problems.iter().any(|p| p.message.contains("Dependency cycle")));
+        assert!(bad_spec.problems.iter().any(|p| p.message.contains("depends on \"#S-old\", which is deprecated")));
+        assert!(bad_spec.problems.iter().any(|p| p.message.contains("Palette pal.bad has 1 dark color(s)")));
+    }
+
     // Spec: charter.SPC-1, charter.SPC-2, charter.SPC-3, charter.SPC-4, charter.SPC-12, charter.SPC-13, charter.SPC-14, charter.SPC-19, charter.SPC-20, charter.SPC-21, charter.SPC-22, charter.SPC-23, charter.SPC-26, charter.SPC-8, charter.SPC-25, charter.RWK-1, SRW-5
     #[test]
     fn parses_better_github_spec_and_roundtrips_rework_overlay() {
@@ -2112,6 +2701,7 @@ mod tests {
                 reason: "Clarified behavior.".to_string(),
                 date: None,
             }]),
+            depends_on: None,
             related: None,
             deprecation: None,
         };

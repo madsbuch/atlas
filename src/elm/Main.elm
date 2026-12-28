@@ -652,9 +652,11 @@ update msg model =
                         { itemId = itemId
                         , title = item.title
                         , summary = Maybe.withDefault "" item.summary
+                        , layout = Maybe.withDefault "document" item.layout
                         , description = Maybe.withDefault "" item.description
                         , deprecated = item.deprecation /= Nothing
                         , deprecationReason = item.deprecation |> Maybe.map .reason |> Maybe.withDefault ""
+                        , dependsOnText = String.join ", " item.dependsOn
                         , relatedText = String.join ", " item.related
                         }
               }
@@ -669,6 +671,7 @@ update msg model =
                         , slug = ""
                         , title = ""
                         , summary = ""
+                        , layout = "document"
                         , description = ""
                         }
               }
@@ -689,6 +692,7 @@ update msg model =
                         , reqId = suggested
                         , text = ""
                         , level = "must"
+                        , dependsOnText = ""
                         }
               }
             , Cmd.none
@@ -704,6 +708,7 @@ update msg model =
                         , level = Maybe.withDefault "must" req.level
                         , meaningChanged = True
                         , reason = ""
+                        , dependsOnText = String.join ", " req.dependsOn
                         , relatedText = String.join ", " req.related
                         }
               }
@@ -735,10 +740,13 @@ update msg model =
                     AddStoryForm
                         { itemId = itemId
                         , storyId = suggested
+                        , isDirectIntent = False
+                        , directText = ""
                         , asWho = ""
                         , want = ""
                         , soThat = ""
                         , requirementsText = ""
+                        , relatedText = ""
                         }
               }
             , Cmd.none
@@ -750,10 +758,13 @@ update msg model =
                     ReviseStoryForm
                         { itemId = itemId
                         , original = st
-                        , asWho = st.asWho
-                        , want = st.want
+                        , isDirectIntent = st.text /= Nothing
+                        , directText = Maybe.withDefault "" st.text
+                        , asWho = Maybe.withDefault "" st.asWho
+                        , want = Maybe.withDefault "" st.want
                         , soThat = Maybe.withDefault "" st.soThat
                         , requirementsText = String.join ", " st.requirements
+                        , relatedText = String.join ", " st.related
                         }
               }
             , Cmd.none
@@ -810,6 +821,54 @@ update msg model =
                         { itemId = itemId
                         , original = val
                         , reason = ""
+                        }
+              }
+            , Cmd.none
+            )
+
+        OpenAddFigureForm itemId ->
+            ( { model
+                | reworkForm =
+                    AddFigureForm
+                        { itemId = itemId
+                        , figId = ""
+                        , src = ""
+                        , alt = ""
+                        , caption = ""
+                        , dependsOnText = ""
+                        , relatedText = ""
+                        }
+              }
+            , Cmd.none
+            )
+
+        OpenReviseFigureForm itemId fig ->
+            ( { model
+                | reworkForm =
+                    ReviseFigureForm
+                        { itemId = itemId
+                        , originalSrc = fig.src
+                        , original = fig
+                        , figId = Maybe.withDefault "" fig.id
+                        , src = fig.src
+                        , alt = Maybe.withDefault "" fig.alt
+                        , caption = Maybe.withDefault "" fig.caption
+                        , dependsOnText = String.join ", " fig.dependsOn
+                        , relatedText = String.join ", " fig.related
+                        }
+              }
+            , Cmd.none
+            )
+
+        OpenDeprecateFigureForm itemId fig ->
+            ( { model
+                | reworkForm =
+                    DeprecateFigureForm
+                        { itemId = itemId
+                        , originalSrc = fig.src
+                        , original = fig
+                        , reason = ""
+                        , replacedByText = ""
                         }
               }
             , Cmd.none
@@ -2034,7 +2093,14 @@ submitReworkForm model =
                             { base
                                 | title = String.trim f.title
                                 , summary = nonEmptyMaybe f.summary
+                                , layout =
+                                    if f.layout == "board" then
+                                        Just "board"
+
+                                    else
+                                        Nothing
                                 , description = nonEmptyMaybe f.description
+                                , dependsOn = parseRefList f.dependsOnText
                                 , related = parseRefList f.relatedText
                                 , deprecation =
                                     if f.deprecated then
@@ -2070,11 +2136,18 @@ submitReworkForm model =
                             , summary = nonEmptyMaybe f.summary
                             , deprecation = Nothing
                             , order = Nothing
+                            , layout =
+                                if f.layout == "board" then
+                                    Just "board"
+
+                                else
+                                    Nothing
                             , description = nonEmptyMaybe f.description
                             , stories = []
                             , requirements = []
                             , values = []
                             , figures = []
+                            , dependsOn = []
                             , related = []
                             , imports = []
                             , shared = Nothing
@@ -2099,6 +2172,7 @@ submitReworkForm model =
                                     Just f.level
                             , version = Nothing
                             , history = []
+                            , dependsOn = parseRefList f.dependsOnText
                             , related = []
                             , deprecation = Nothing
                             }
@@ -2133,6 +2207,7 @@ submitReworkForm model =
                                              , date = Nothing
                                              }
                                            ]
+                                , dependsOn = parseRefList f.dependsOnText
                                 , related = parseRefList f.relatedText
                                 , deprecation = f.original.deprecation
                                 }
@@ -2148,6 +2223,7 @@ submitReworkForm model =
                                         Just f.level
                                 , version = f.original.version
                                 , history = f.original.history
+                                , dependsOn = parseRefList f.dependsOnText
                                 , related = parseRefList f.relatedText
                                 , deprecation = f.original.deprecation
                                 }
@@ -2195,14 +2271,27 @@ submitReworkForm model =
                             getItem f.itemId
 
                         added =
-                            { id = String.trim f.storyId
-                            , asWho = String.trim f.asWho
-                            , want = String.trim f.want
-                            , soThat = nonEmptyMaybe f.soThat
-                            , requirements = parseHashRefList f.requirementsText
-                            , related = []
-                            , deprecation = Nothing
-                            }
+                            if f.isDirectIntent then
+                                { id = String.trim f.storyId
+                                , asWho = Nothing
+                                , want = Nothing
+                                , soThat = Nothing
+                                , text = Just (String.trim f.directText)
+                                , requirements = parseHashRefList f.requirementsText
+                                , related = parseRefList f.relatedText
+                                , deprecation = Nothing
+                                }
+
+                            else
+                                { id = String.trim f.storyId
+                                , asWho = Just (String.trim f.asWho)
+                                , want = Just (String.trim f.want)
+                                , soThat = nonEmptyMaybe f.soThat
+                                , text = Nothing
+                                , requirements = parseHashRefList f.requirementsText
+                                , related = parseRefList f.relatedText
+                                , deprecation = Nothing
+                                }
                     in
                     saveCmd f.itemId { base | stories = base.stories ++ [ added ] } f.itemId
 
@@ -2215,12 +2304,25 @@ submitReworkForm model =
                             f.original
 
                         updated =
-                            { orig
-                                | asWho = String.trim f.asWho
-                                , want = String.trim f.want
-                                , soThat = nonEmptyMaybe f.soThat
-                                , requirements = parseHashRefList f.requirementsText
-                            }
+                            if f.isDirectIntent then
+                                { orig
+                                    | asWho = Nothing
+                                    , want = Nothing
+                                    , soThat = Nothing
+                                    , text = Just (String.trim f.directText)
+                                    , requirements = parseHashRefList f.requirementsText
+                                    , related = parseRefList f.relatedText
+                                }
+
+                            else
+                                { orig
+                                    | asWho = Just (String.trim f.asWho)
+                                    , want = Just (String.trim f.want)
+                                    , soThat = nonEmptyMaybe f.soThat
+                                    , text = Nothing
+                                    , requirements = parseHashRefList f.requirementsText
+                                    , related = parseRefList f.relatedText
+                                }
 
                         nextStories =
                             List.map
@@ -2261,18 +2363,18 @@ submitReworkForm model =
                         ( rawVal, disp, listItems ) =
                             encodeTypedValue f.valueType f.valueText
 
+                        ( rawDarkVal, darkStrVal, darkListVal ) =
+                            encodeTypedDark f.valueType f.dark
+
                         added =
                             { id = String.trim f.valId
                             , valueType = f.valueType
                             , rawValue = rawVal
                             , displayValue = disp
                             , listItems = listItems
-                            , dark =
-                                if f.valueType == "color" then
-                                    nonEmptyMaybe f.dark
-
-                                else
-                                    Nothing
+                            , rawDark = rawDarkVal
+                            , dark = darkStrVal
+                            , darkList = darkListVal
                             , unit =
                                 if f.valueType == "number" then
                                     nonEmptyMaybe f.unit
@@ -2298,22 +2400,20 @@ submitReworkForm model =
                         ( rawVal, disp, listItems ) =
                             encodeTypedValue orig.valueType f.valueText
 
-                        nextDark =
-                            if orig.valueType == "color" then
-                                nonEmptyMaybe f.dark
-
-                            else
-                                Nothing
+                        ( rawDarkVal, darkStrVal, darkListVal ) =
+                            encodeTypedDark orig.valueType f.dark
 
                         valChanged =
-                            disp /= orig.displayValue || nextDark /= orig.dark
+                            disp /= orig.displayValue || darkStrVal /= orig.dark
 
                         nextHist =
                             if valChanged && String.trim f.reason /= "" then
                                 orig.history
                                     ++ [ { rawValue = orig.rawValue
                                          , displayValue = orig.displayValue
+                                         , rawDark = orig.rawDark
                                          , dark = orig.dark
+                                         , darkList = orig.darkList
                                          , reason = String.trim f.reason
                                          , date = Nothing
                                          }
@@ -2327,7 +2427,9 @@ submitReworkForm model =
                                 | rawValue = rawVal
                                 , displayValue = disp
                                 , listItems = listItems
-                                , dark = nextDark
+                                , rawDark = rawDarkVal
+                                , dark = darkStrVal
+                                , darkList = darkListVal
                                 , unit =
                                     if orig.valueType == "number" then
                                         nonEmptyMaybe f.unit
@@ -2369,6 +2471,91 @@ submitReworkForm model =
                     in
                     saveCmd f.itemId { base | values = nextVals } f.itemId
 
+                AddFigureForm f ->
+                    let
+                        base =
+                            getItem f.itemId
+
+                        added =
+                            { id = nonEmptyMaybe f.figId
+                            , src = String.trim f.src
+                            , alt = nonEmptyMaybe f.alt
+                            , caption = nonEmptyMaybe f.caption
+                            , dependsOn = parseRefList f.dependsOnText
+                            , related = parseRefList f.relatedText
+                            , deprecation = Nothing
+                            }
+                    in
+                    saveCmd f.itemId { base | figures = base.figures ++ [ added ] } f.itemId
+
+                ReviseFigureForm f ->
+                    let
+                        base =
+                            getItem f.itemId
+
+                        matchesFig fig =
+                            case f.original.id of
+                                Just oid ->
+                                    fig.id == Just oid
+
+                                Nothing ->
+                                    fig.src == f.originalSrc
+
+                        updated =
+                            { id = nonEmptyMaybe f.figId
+                            , src = String.trim f.src
+                            , alt = nonEmptyMaybe f.alt
+                            , caption = nonEmptyMaybe f.caption
+                            , dependsOn = parseRefList f.dependsOnText
+                            , related = parseRefList f.relatedText
+                            , deprecation = f.original.deprecation
+                            }
+
+                        nextFigs =
+                            List.map
+                                (\fig ->
+                                    if matchesFig fig then
+                                        updated
+
+                                    else
+                                        fig
+                                )
+                                base.figures
+                    in
+                    saveCmd f.itemId { base | figures = nextFigs } f.itemId
+
+                DeprecateFigureForm f ->
+                    let
+                        base =
+                            getItem f.itemId
+
+                        matchesFig fig =
+                            case f.original.id of
+                                Just oid ->
+                                    fig.id == Just oid
+
+                                Nothing ->
+                                    fig.src == f.originalSrc
+
+                        nextFigs =
+                            List.map
+                                (\fig ->
+                                    if matchesFig fig then
+                                        { fig
+                                            | deprecation =
+                                                Just
+                                                    { reason = String.trim f.reason
+                                                    , replacedBy = parseRefList f.replacedByText
+                                                    }
+                                        }
+
+                                    else
+                                        fig
+                                )
+                                base.figures
+                    in
+                    saveCmd f.itemId { base | figures = nextFigs } f.itemId
+
                 _ ->
                     ( model, Cmd.none )
 
@@ -2400,8 +2587,50 @@ encodeTypedValue valueType rawText =
             in
             ( Encode.list Encode.string items, String.join ", " items, items )
 
+        "palette" ->
+            let
+                colors =
+                    trimmed
+                        |> String.split ","
+                        |> List.map String.trim
+                        |> List.filter (\s -> s /= "")
+            in
+            ( Encode.list Encode.string colors, String.join ", " colors, colors )
+
         _ ->
             ( Encode.string trimmed, trimmed, [] )
+
+
+encodeTypedDark : String -> String -> ( Maybe Encode.Value, Maybe String, List String )
+encodeTypedDark valueType rawDarkText =
+    let
+        trimmed =
+            String.trim rawDarkText
+    in
+    if trimmed == "" then
+        ( Nothing, Nothing, [] )
+
+    else
+        case valueType of
+            "color" ->
+                ( Just (Encode.string trimmed), Just trimmed, [] )
+
+            "palette" ->
+                let
+                    colors =
+                        trimmed
+                            |> String.split ","
+                            |> List.map String.trim
+                            |> List.filter (\s -> s /= "")
+                in
+                if List.isEmpty colors then
+                    ( Nothing, Nothing, [] )
+
+                else
+                    ( Just (Encode.list Encode.string colors), Just (String.join ", " colors), colors )
+
+            _ ->
+                ( Nothing, Nothing, [] )
 
 
 emptySpecItem : String -> SpecItem
@@ -2411,11 +2640,13 @@ emptySpecItem titleText =
     , summary = Nothing
     , deprecation = Nothing
     , order = Nothing
+    , layout = Nothing
     , description = Nothing
     , stories = []
     , requirements = []
     , values = []
     , figures = []
+    , dependsOn = []
     , related = []
     , imports = []
     , shared = Nothing

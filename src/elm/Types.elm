@@ -412,6 +412,7 @@ type alias SpecRequirement =
     , level : Maybe String
     , version : Maybe Int
     , history : List SpecRequirementVersion
+    , dependsOn : List String
     , related : List String
     , deprecation : Maybe SpecDeprecation
     }
@@ -419,19 +420,42 @@ type alias SpecRequirement =
 
 type alias SpecStory =
     { id : String
-    , asWho : String
-    , want : String
+    , asWho : Maybe String
+    , want : Maybe String
     , soThat : Maybe String
+    , text : Maybe String
     , requirements : List String
     , related : List String
     , deprecation : Maybe SpecDeprecation
     }
 
 
+formatStorySentence : SpecStory -> String
+formatStorySentence st =
+    case st.text of
+        Just direct ->
+            direct
+
+        Nothing ->
+            "As "
+                ++ Maybe.withDefault "" st.asWho
+                ++ ", I want "
+                ++ Maybe.withDefault "" st.want
+                ++ (case st.soThat of
+                        Just why ->
+                            ", so that " ++ why ++ "."
+
+                        Nothing ->
+                            "."
+                   )
+
+
 type alias SpecValueChange =
     { rawValue : Encode.Value
     , displayValue : String
+    , rawDark : Maybe Encode.Value
     , dark : Maybe String
+    , darkList : List String
     , reason : String
     , date : Maybe String
     }
@@ -443,7 +467,9 @@ type alias SpecValue =
     , rawValue : Encode.Value
     , displayValue : String
     , listItems : List String
+    , rawDark : Maybe Encode.Value
     , dark : Maybe String
+    , darkList : List String
     , unit : Maybe String
     , description : Maybe String
     , related : List String
@@ -453,9 +479,13 @@ type alias SpecValue =
 
 
 type alias SpecFigure =
-    { src : String
+    { id : Maybe String
+    , src : String
     , alt : Maybe String
     , caption : Maybe String
+    , dependsOn : List String
+    , related : List String
+    , deprecation : Maybe SpecDeprecation
     }
 
 
@@ -475,6 +505,7 @@ type alias SpecImportValue =
     { id : String
     , rawValue : Encode.Value
     , displayValue : String
+    , rawDark : Maybe Encode.Value
     , dark : Maybe String
     , reason : String
     }
@@ -504,11 +535,13 @@ type alias SpecItem =
     , summary : Maybe String
     , deprecation : Maybe SpecDeprecation
     , order : Maybe Float
+    , layout : Maybe String
     , description : Maybe String
     , stories : List SpecStory
     , requirements : List SpecRequirement
     , values : List SpecValue
     , figures : List SpecFigure
+    , dependsOn : List String
     , related : List String
     , imports : List SpecImport
     , shared : Maybe SpecShared
@@ -541,6 +574,7 @@ type alias SpecCounts =
     , deprecated : Int
     , stories : Int
     , values : Int
+    , figures : Int
     }
 
 
@@ -622,10 +656,12 @@ type alias ValueChange =
 
 
 type alias FigureChange =
-    { src : String
+    { id : Maybe String
+    , src : String
     , kind : String
     , before : Maybe SpecFigure
     , after : Maybe SpecFigure
+    , weakened : Maybe String
     }
 
 
@@ -707,6 +743,7 @@ type SpecFindTab
     | FindRequirements
     | FindStories
     | FindValues
+    | FindFigures
     | FindDeprecated
 
 
@@ -725,9 +762,11 @@ type ReworkForm
         { itemId : String
         , title : String
         , summary : String
+        , layout : String
         , description : String
         , deprecated : Bool
         , deprecationReason : String
+        , dependsOnText : String
         , relatedText : String
         }
     | AddPartForm
@@ -735,6 +774,7 @@ type ReworkForm
         , slug : String
         , title : String
         , summary : String
+        , layout : String
         , description : String
         }
     | AddRequirementForm
@@ -742,6 +782,7 @@ type ReworkForm
         , reqId : String
         , text : String
         , level : String
+        , dependsOnText : String
         }
     | ReviseRequirementForm
         { itemId : String
@@ -750,6 +791,7 @@ type ReworkForm
         , level : String
         , meaningChanged : Bool
         , reason : String
+        , dependsOnText : String
         , relatedText : String
         }
     | DeprecateRequirementForm
@@ -761,18 +803,24 @@ type ReworkForm
     | AddStoryForm
         { itemId : String
         , storyId : String
+        , isDirectIntent : Bool
+        , directText : String
         , asWho : String
         , want : String
         , soThat : String
         , requirementsText : String
+        , relatedText : String
         }
     | ReviseStoryForm
         { itemId : String
         , original : SpecStory
+        , isDirectIntent : Bool
+        , directText : String
         , asWho : String
         , want : String
         , soThat : String
         , requirementsText : String
+        , relatedText : String
         }
     | DeprecateStoryForm
         { itemId : String
@@ -801,6 +849,33 @@ type ReworkForm
         { itemId : String
         , original : SpecValue
         , reason : String
+        }
+    | AddFigureForm
+        { itemId : String
+        , figId : String
+        , src : String
+        , alt : String
+        , caption : String
+        , dependsOnText : String
+        , relatedText : String
+        }
+    | ReviseFigureForm
+        { itemId : String
+        , originalSrc : String
+        , original : SpecFigure
+        , figId : String
+        , src : String
+        , alt : String
+        , caption : String
+        , dependsOnText : String
+        , relatedText : String
+        }
+    | DeprecateFigureForm
+        { itemId : String
+        , originalSrc : String
+        , original : SpecFigure
+        , reason : String
+        , replacedByText : String
         }
     | ReviewReworkModal
         { note : String
@@ -974,6 +1049,9 @@ type Msg
     | OpenAddValueForm String
     | OpenReviseValueForm String SpecValue
     | OpenDeprecateValueForm String SpecValue
+    | OpenAddFigureForm String
+    | OpenReviseFigureForm String SpecFigure
+    | OpenDeprecateFigureForm String SpecFigure
     | UpdateReworkForm ReworkForm
     | CancelReworkForm
     | SubmitReworkForm

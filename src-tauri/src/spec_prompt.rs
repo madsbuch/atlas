@@ -49,6 +49,13 @@ struct LocalSharedPartInfo {
     summary: String,
 }
 
+#[derive(Debug, Clone)]
+struct LocalSpecsCatalogue {
+    repo_dir: PathBuf,
+    parts: Vec<LocalSharedPartInfo>,
+    skills: Vec<String>,
+}
+
 fn sanitize_slug(input: &str) -> String {
     let out: String = input
         .chars()
@@ -79,8 +86,8 @@ fn prompts_staging_dir() -> AtlasResult<(PathBuf, PathBuf, PathBuf)> {
 }
 
 /// Discovers a sibling `specs` checkout (e.g. `../specs` next to the workspace)
-/// and lists its shared parts so agents can adopt shared parts where relevant.
-fn discover_local_specs_catalogue(workspace: &Path) -> Option<(PathBuf, Vec<LocalSharedPartInfo>)> {
+/// and lists its shared parts and domain skills (`skills/<name>/SKILL.md`).
+fn discover_local_specs_catalogue(workspace: &Path) -> Option<LocalSpecsCatalogue> {
     let parent = workspace.parent()?;
     let candidates = [parent.join("specs"), parent.join("spec-repo")];
     for candidate in candidates {
@@ -130,7 +137,24 @@ fn discover_local_specs_catalogue(workspace: &Path) -> Option<(PathBuf, Vec<Loca
             }
         }
         parts.sort_by(|a, b| a.shared_id.cmp(&b.shared_id));
-        return Some((candidate, parts));
+
+        let mut skills = Vec::new();
+        let skills_root = candidate.join("skills");
+        if let Ok(entries) = fs::read_dir(&skills_root) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() && path.join("SKILL.md").is_file() {
+                    skills.push(entry.file_name().to_string_lossy().into_owned());
+                }
+            }
+        }
+        skills.sort();
+
+        return Some(LocalSpecsCatalogue {
+            repo_dir: candidate,
+            parts,
+            skills,
+        });
     }
     None
 }
@@ -246,9 +270,7 @@ fn format_current_spec_section(spec: &BuiltSpec, branch: &str) -> (usize, usize,
     (item_count, live_reqs, section)
 }
 
-fn format_local_specs_nexus_section(
-    local_specs: Option<&(PathBuf, Vec<LocalSharedPartInfo>)>,
-) -> String {
+fn format_local_specs_nexus_section(local_specs: Option<&LocalSpecsCatalogue>) -> String {
     let mut text = format!(
         "## Canonical spec nexus (`madsbuch/specs`)\n\n\
          - Upstream nexus repository: {SPEC_NEXUS_REPO_URL}\n\
@@ -256,18 +278,27 @@ fn format_local_specs_nexus_section(
          - Canonical format guide URL: `{SPEC_LLMS_URL}`"
     );
 
-    if let Some((repo_dir, parts)) = local_specs {
+    if let Some(cat) = local_specs {
         text.push_str(&format!(
             "\n- Local `specs` nexus checkout available on disk at: `{}`\n  \
              Import or check shared parts from this repository's root with:\n  \
              `node {}/scripts/import.mjs <part>` and `node {}/scripts/import.mjs --check`",
-            repo_dir.display(),
-            repo_dir.display(),
-            repo_dir.display()
+            cat.repo_dir.display(),
+            cat.repo_dir.display(),
+            cat.repo_dir.display()
         ));
-        if !parts.is_empty() {
+        if !cat.skills.is_empty() {
+            text.push_str("\n\nDomain spec skills available in the local `specs` nexus (read the matching `SKILL.md` when working on that kind of project, e.g. games):\n");
+            for sk in &cat.skills {
+                text.push_str(&format!(
+                    "- **`{sk}`**: `{}/skills/{sk}/SKILL.md`\n",
+                    cat.repo_dir.display()
+                ));
+            }
+        }
+        if !cat.parts.is_empty() {
             text.push_str("\n\nAvailable shared parts in the local `specs` nexus (only import a shared part if the user asked for it or the repository already uses it):\n");
-            for p in parts {
+            for p in &cat.parts {
                 text.push_str(&format!(
                     "- **`{}`** ({}, `.spec/{}`): {}\n",
                     p.shared_id, p.title, p.folder, p.summary
@@ -314,8 +345,8 @@ pub fn prepare_spec_agent_task(
              ## What to do\n\n\
              1. Read every file in `{SPEC_DIR}/` (deprecated entries included), changing only `{SPEC_DIR}/` (no application code).\n\
              2. Fix any schema, reference, version-history, or shared-import validation problems listed above first.\n\
-             3. Bring `related` pointers up to date so every pair of entries that touches is linked and stale links are removed.\n\
-             4. Check every linked pair, every named value usage, and every user story's `requirements` for duplicates, values stated twice instead of named once, live stories resting on deprecated requirements, or text contradicting its history.\n\
+             3. Bring `dependsOn` and `related` pointers up to date so every pair of entries that depends or touches is linked, `dependsOn` has no cycles or live-to-deprecated links, and stale links are removed.\n\
+             4. Check every linked pair, every named value usage, and every story's `requirements` for duplicates, values stated twice instead of named once, live entries depending on deprecated entries, or text contradicting its history.\n\
              5. Fix what has one unambiguous answer (bumping `version` + `history` with `reason` whenever meaning changes; never deleting entries). Do NOT silently settle genuine contradictions — report both IDs and what deciding either way changes.\n\
              6. Validate every `{SPEC_DIR}/**/*.json` file against `{}` and end with a plain report (what you read, linked, fixed, and left for a person to decide, noting that it is a careful reading and not a proof).\n\n\
              ---\n\n\
@@ -330,7 +361,7 @@ pub fn prepare_spec_agent_task(
                 `{}`\n   \
                 (local schema: `{}`, format guide: `{}`, upstream nexus: {SPEC_NEXUS_REPO_URL}).\n\
              2. Read every `.json` item in `.spec/` (deprecated entries included). Change only `.spec/` — no code.\n\
-             3. Fix any validation problems, bring `related` pointers up to date, deduplicate repeated constants into named values, never delete entries (deprecate with `reason` or bump `version` + `history`), and do NOT settle contradictions silently — report them for a human decision.\n\
+             3. Fix any validation problems, bring `dependsOn` and `related` pointers up to date, deduplicate repeated constants into named values, never delete entries (deprecate with `reason` or bump `version` + `history`), and do NOT settle contradictions silently — report them for a human decision.\n\
              4. Verify every `.spec/**/*.json` file fits `{}` and summarize what you read, linked, fixed, and found as a careful reading (not a proof).",
             brief_file.display(),
             schema_path.display(),
@@ -403,18 +434,18 @@ pub fn prepare_spec_agent_task(
     let full_doc = format!(
         "# {title} — {repo_name}\n\n\
          {task_heading}\n\n\
-         A spec says what the code is meant to do, in a form people and coding agents can read, review and compare: \
-         one JSON file per part of the product, all validating against `{SPEC_SCHEMA_URL}`, with user stories, versioned requirements, \
-         and typed named values.\n\n\
+         A spec says what the work is meant to be and do, in a form people and agents can read, review and compare: \
+         one JSON file per part of the work, all validating against `{SPEC_SCHEMA_URL}`, with stories (user stories or experiential intents), \
+         versioned requirements, acyclic `dependsOn` links, typed named values (including `palette`), and media `figures` / `\"layout\": \"board\"` mood or storyboards.\n\n\
          {nexus_section}{current_block}\n\n\
          ## Steps\n\n\
-         1. Inspect the repository: its README and docs, its architecture and source files, its tests (they state what is promised), and its configuration.\n\
+         1. Inspect the repository: its README and docs, its files (code, scripts, assets, scores), any tests, and its configuration. If a domain skill in `specs/skills/` fits (such as `specs-for-games`), read its `SKILL.md` too.\n\
          2. Decide which case applies:\n   \
-            - **The repository already has code**: specify what the product does today, grounded in its real behavior and tests. Where docs and code disagree or behavior looks accidental, record how it behaves and flag the discrepancy clearly.\n   \
-            - **The repository is new or nearly empty**: write what it is meant to do from its README and brief; ask about genuinely undecided product choices rather than guessing.\n\
+            - **The repository already has content or code**: specify what the work is and does today, grounded in its real files and tests. Where docs and implementation disagree or behavior looks accidental, record how it behaves and flag the discrepancy clearly.\n   \
+            - **The repository is new or nearly empty**: write what it is meant to be and do from its README and brief; ask about genuinely undecided choices rather than guessing.\n\
          3. {step3}\n\
-         4. Cite live requirement IDs across the codebase and tests using standalone `Spec: <ID>` comments (e.g. `// Spec: RET-1, RET-2` or `-- Spec: RET-1`), while keeping all file paths out of `.spec/`.\n\
-         5. Check every file in `{SPEC_DIR}/` against the JSON Schema at `{}`: valid JSON, no unknown keys, unique IDs across all stories/requirements/values (`grep -rhoE '\"id\": *\"[^\"]+\"' {SPEC_DIR} | sort | uniq -d` prints nothing), valid `related`/`replacedBy`/story `requirements` references, matching `version` and `history` lengths, existing `figures` assets, and unedited `imports` trees.\n\n\
+         4. Cite live requirement IDs in text-based source files (code, tests, shaders, dialogue scripts, scores) where comment syntax exists using standalone `Spec: <ID>` comments (e.g. `// Spec: RET-1, RET-2` or `-- Spec: RET-1`), without inventing artificial unit tests for non-software works, while keeping all file paths out of `.spec/`.\n\
+         5. Check every file in `{SPEC_DIR}/` against the JSON Schema at `{}`: valid JSON, no unknown keys, unique IDs across all stories/requirements/values/identified figures, valid `dependsOn`/`related`/`replacedBy`/story `requirements` references with no `dependsOn` cycles or live-to-deprecated dependencies, matching `version` and `history` lengths, existing `figures` assets, and unedited `imports` trees.\n\n\
          ---\n\n\
          {EMBEDDED_SPEC_LLMS_TXT}",
         schema_path.display()
@@ -422,12 +453,17 @@ pub fn prepare_spec_agent_task(
     fs::write(&brief_file, &full_doc)?;
 
     let local_specs_hint = match &local_specs {
-        Some((dir, parts)) => {
-            let names: Vec<&str> = parts.iter().map(|p| p.shared_id.as_str()).collect();
+        Some(cat) => {
+            let names: Vec<&str> = cat.parts.iter().map(|p| p.shared_id.as_str()).collect();
+            let skills_note = if cat.skills.is_empty() {
+                String::new()
+            } else {
+                format!("; domain skills: {}", cat.skills.join(", "))
+            };
             format!(
-                "\n   - Local `specs` nexus repo on disk: `{}` (shared parts available via `node {}/scripts/import.mjs <part>`: {}).",
-                dir.display(),
-                dir.display(),
+                "\n   - Local `specs` nexus repo on disk: `{}` (shared parts via `node {}/scripts/import.mjs <part>`: {}{skills_note}).",
+                cat.repo_dir.display(),
+                cat.repo_dir.display(),
                 if names.is_empty() {
                     "none".to_string()
                 } else {
@@ -471,7 +507,7 @@ pub fn prepare_spec_agent_task(
             - Canonical JSON Schema (`$schema`: `{SPEC_SCHEMA_URL}`): `{}`\n   \
             - Upstream spec nexus: {SPEC_NEXUS_REPO_URL}{local_specs_hint}{problems_hint}\n\
          2. Explore `{repo_name}`'s README, code, and tests, then {} `{SPEC_DIR}/` (`index.json` plus focused part `.json` files) following \"Write little\" and every rule in `{}` (unique IDs across stories/requirements/values, no `status`/`code`/`questions`, version `history` with `reason` on meaning changes, `deprecation` with `reason` and no `date` instead of deleting).\n\
-         3. Add standalone `Spec: <ID>` citation comments on the code and tests that satisfy each live requirement, and validate every `{SPEC_DIR}/**/*.json` file against `{}` with zero duplicate IDs or broken references.",
+         3. Add standalone `Spec: <ID>` citation comments in text-based source files (code, tests, scripts, scores) that satisfy each live requirement, and validate every `{SPEC_DIR}/**/*.json` file against `{}` with zero duplicate IDs, dependency cycles, or broken references.",
         brief_file.display(),
         schema_path.display(),
         if has_spec { "update and reconcile" } else { "author" },
